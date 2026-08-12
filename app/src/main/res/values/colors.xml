@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Core Brand Colors (Indigo & Cyan Theme) -->
+    <color name="primary">#6366F1</color>
+    <color name="primary_variant">#4F46E5</color>
+    <color name="secondary">#06B6D4</color>
+    
+    <!-- Status Colors -->
+    <color name="status_active">#10B981</color>  <!-- Emerald Green -->
+    <color name="status_inactive">#EF4444</color> <!-- Rose Red -->
+    
+    <!-- Backgrounds -->
+    <color name="bg_main">#0B0F19</color> <!-- Deep Slate Black -->
+    <color name="bg_card">#1E293B</color> <!-- Dark Slate Gray -->
+    
+    <!-- Text Colors -->
+    <color name="text_primary">#F8FAFC</color> <!-- Near White -->
+    <color name="text_secondary">#94A3B8</color> <!-- Muted Gray -->
+    
+    <!-- Utilities -->
+    <color name="widget_bg">#1E293B</color>
+    <color name="widget_ripple">#6366F1</color>
+</resources>

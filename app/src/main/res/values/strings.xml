@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">One Tap Lock</string>
+    <string name="device_admin_label">One Tap Lock Screen Lock</string>
+    <string name="device_admin_description">Allows One Tap Lock to lock the screen immediately when the icon, widget, shortcut, or tile is tapped.</string>
+    <string name="device_admin_explanation">This permission is required so the app can lock the device screen instantly. One Tap Lock does not collect, read, or transfer any personal data.</string>
+    
+    <string name="admin_enabled_toast">Screen lock permission enabled</string>
+    <string name="admin_disabled_toast">Screen lock permission disabled</string>
+    
+    <string name="status_enabled">Screen lock: Enabled</string>
+    <string name="status_disabled">Screen lock: Disabled</string>
+    
+    <string name="btn_enable">Enable Permission</string>
+    <string name="btn_disable">Disable Permission</string>
+    
+    <string name="tile_label">Lock Screen</string>
+    <string name="widget_label">One Tap Lock</string>
+    <string name="widget_description">Tap to lock screen</string>
+    
+    <string name="setup_info_title">How to Use</string>
+    <string name="setup_info_launcher">1. Tap the launcher icon to lock the screen instantly.</string>
+    <string name="setup_info_shortcut">2. Long-press the launcher icon and drag the "Lock Screen" shortcut to your home screen.</string>
+    <string name="setup_info_widget">3. Add the 1x1 Widget to your home screen for quick access.</string>
+    <string name="setup_info_tile">4. Add the Quick Settings Tile to your status bar shortcuts.</string>
+    
+    <string name="privacy_policy_title">Privacy &amp; Security</string>
+    <string name="privacy_policy_text">One Tap Lock operates entirely offline. It does not request network access, does not display ads, does not use analytics, and never reads or shares your personal information.</string>
+</resources>

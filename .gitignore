@@ -1,0 +1,29 @@
+# Gradle caches and build outputs
+.gradle/
+build/
+app/build/
+
+# Local configuration files (contains local SDK paths)
+local.properties
+
+# Android Studio / IntelliJ IDEA configuration files
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# NDK / C++ build outputs
+.cxx/
+.externalNativeBuild/
+
+# Keystores & Credentials (CRITICAL SECURITY EXCLUSIONS)
+*.jks
+keystore.properties
+
+# Log files
+*.log
+
+# System files
+.DS_Store
+Thumbs.db
