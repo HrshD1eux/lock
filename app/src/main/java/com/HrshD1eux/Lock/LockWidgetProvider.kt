@@ -28,15 +28,24 @@ class LockWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_LOCK_DEVICE) {
-            val devicePolicyManager = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-            val componentName = ComponentName(context, LockDeviceAdminReceiver::class.java)
-            if (devicePolicyManager.isAdminActive(componentName)) {
-                try {
-                    devicePolicyManager.lockNow()
-                } catch (e: SecurityException) {
-                    launchSetup(context)
-                }
+            val locked = if (LockAccessibilityService.isRunning()) {
+                LockAccessibilityService.lockDevice()
             } else {
+                val devicePolicyManager = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+                val componentName = ComponentName(context, LockDeviceAdminReceiver::class.java)
+                if (devicePolicyManager.isAdminActive(componentName)) {
+                    try {
+                        devicePolicyManager.lockNow()
+                        true
+                    } catch (e: SecurityException) {
+                        false
+                    }
+                } else {
+                    false
+                }
+            }
+
+            if (!locked) {
                 launchSetup(context)
             }
         }

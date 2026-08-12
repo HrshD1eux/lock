@@ -9,12 +9,21 @@ android {
     namespace = "com.HrshD1eux.Lock"
     compileSdk = 35
 
+    // Load version properties dynamically
+    val versionPropsFile = rootProject.file("version.properties")
+    val versionProps = Properties()
+    if (versionPropsFile.exists()) {
+        versionProps.load(versionPropsFile.inputStream())
+    }
+    val vCode = versionProps.getProperty("versionCode", "2").toInt()
+    val vName = versionProps.getProperty("versionName", "1.0.1")
+
     defaultConfig {
         applicationId = "com.HrshD1eux.Lock"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = vCode
+        versionName = vName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -57,4 +66,36 @@ dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.9.0")
+}
+
+tasks.register("incrementVersion") {
+    doLast {
+        val propsFile = rootProject.file("version.properties")
+        val props = Properties()
+        if (propsFile.exists()) {
+            props.load(propsFile.inputStream())
+            val currentCode = props.getProperty("versionCode", "2").toInt()
+            val currentName = props.getProperty("versionName", "1.0.1")
+            
+            val nextCode = currentCode + 1
+            val parts = currentName.split(".")
+            val nextName = if (parts.size >= 3) {
+                val patch = parts[2].toInt() + 1
+                "${parts[0]}.${parts[1]}.$patch"
+            } else {
+                "$currentName.1"
+            }
+            
+            props["versionCode"] = nextCode.toString()
+            props["versionName"] = nextName
+            props.store(propsFile.outputStream(), "Auto-incremented on Release Build")
+            println("Version auto-incremented to Code: $nextCode, Name: $nextName")
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name.startsWith("assembleRelease") || name.startsWith("bundleRelease")) {
+        dependsOn("incrementVersion")
+    }
 }

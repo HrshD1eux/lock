@@ -25,4 +25,20 @@
     
     <string name="privacy_policy_title">Privacy &amp; Security</string>
     <string name="privacy_policy_text">One Tap Lock operates entirely offline. It does not request network access, does not display ads, does not use analytics, and never reads or shares your personal information.</string>
+    <string name="accessibility_service_label">One Tap Lock Service</string>
+    <string name="accessibility_service_description">This service is used exclusively to lock the device screen without disabling biometric unlock methods (fingerprint/face ID). It does not capture keystrokes, track window content, or collect any personal information.</string>
+    
+    <string name="title_biometric_lock">Biometric-Friendly Lock</string>
+    <string name="desc_biometric_lock">Uses the Accessibility Service to lock the screen, preserving Fingerprint &amp; Face Unlock. (Recommended)</string>
+    
+    <string name="title_admin_lock">Standard Admin Lock</string>
+    <string name="desc_admin_lock">Uses the Device Administrator to lock the screen. Note: Android requires your PIN/Password on next unlock.</string>
+    
+    <string name="status_accessibility_enabled">Biometric Lock: Active</string>
+    <string name="status_accessibility_disabled">Biometric Lock: Inactive</string>
+    
+    <string name="status_admin_enabled">Admin Lock: Active</string>
+    <string name="status_admin_disabled">Admin Lock: Inactive</string>
+    
+    <string name="btn_configure">Configure</string>
 </resources>

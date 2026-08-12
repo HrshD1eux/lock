@@ -11,16 +11,24 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val devicePolicyManager = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-        val componentName = ComponentName(this, LockDeviceAdminReceiver::class.java)
-
-        if (devicePolicyManager.isAdminActive(componentName)) {
-            try {
-                devicePolicyManager.lockNow()
-            } catch (e: SecurityException) {
-                launchSetup()
-            }
+        val locked = if (LockAccessibilityService.isRunning()) {
+            LockAccessibilityService.lockDevice()
         } else {
+            val devicePolicyManager = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+            val componentName = ComponentName(this, LockDeviceAdminReceiver::class.java)
+            if (devicePolicyManager.isAdminActive(componentName)) {
+                try {
+                    devicePolicyManager.lockNow()
+                    true
+                } catch (e: SecurityException) {
+                    false
+                }
+            } else {
+                false
+            }
+        }
+
+        if (!locked) {
             launchSetup()
         }
         finish()
