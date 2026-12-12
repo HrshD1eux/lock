@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -32,6 +38,14 @@
             android:name=".SetupActivity"
             android:launchMode="singleTop"
             android:exported="false" />
+
+        <!-- Battery Alert Configuration (via Launcher Shortcut) -->
+        <activity
+            android:name=".BatteryThresholdActivity"
+            android:label="@string/battery_alert_title"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:exported="true" />
 
         <!-- Device Admin Receiver -->
         <receiver
@@ -87,6 +101,27 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+
+        <!-- Battery Threshold Monitoring Service -->
+        <service
+            android:name=".BatteryMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Monitors system battery percentage and charging state broadcasts while enabled to alert the user at the configured charge threshold." />
+        </service>
+
+        <!-- Battery Power & Boot Broadcast Receiver (ACTION_BATTERY_CHANGED is registered dynamically) -->
+        <receiver
+            android:name=".BatteryReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 class SetupActivity : AppCompatActivity() {
 
@@ -54,9 +55,19 @@ class SetupActivity : AppCompatActivity() {
                     "Turn OFF 'One Tap Lock Service' in Accessibility settings",
                     Toast.LENGTH_LONG
                 ).show()
+                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                startActivity(intent)
+            } else {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.disclosure_title)
+                    .setMessage(R.string.disclosure_message)
+                    .setPositiveButton(R.string.disclosure_agree) { _, _ ->
+                        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        startActivity(intent)
+                    }
+                    .setNegativeButton(R.string.disclosure_cancel, null)
+                    .show()
             }
-            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            startActivity(intent)
         }
 
         btnAdminAction.setOnClickListener {

@@ -11,4 +11,16 @@
             android:targetPackage="com.HrshD1eux.Lock"
             android:targetClass="com.HrshD1eux.Lock.MainActivity" />
     </shortcut>
+
+    <shortcut
+        android:shortcutId="battery_threshold_shortcut"
+        android:enabled="true"
+        android:icon="@drawable/ic_battery_alert"
+        android:shortcutShortLabel="@string/shortcut_battery_short"
+        android:shortcutLongLabel="@string/shortcut_battery_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.HrshD1eux.Lock"
+            android:targetClass="com.HrshD1eux.Lock.BatteryThresholdActivity" />
+    </shortcut>
 </shortcuts>

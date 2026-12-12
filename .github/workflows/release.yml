@@ -1,0 +1,205 @@
+name: Release Signed APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      bump_type:
+        description: 'Version increment type'
+        required: true
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Auto-Bump, Build Signed APK & Publish Release
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=0
+          for var in ANDROID_KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required GitHub repository secret: $var"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Configure ANDROID_KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run unit tests and lint gate
+        run: ./gradlew testDebugUnitTest lintDebug --no-daemon --console=plain
+
+      - name: Auto-bump version in version.properties
+        id: version
+        env:
+          BUMP_TYPE: ${{ github.event.inputs.bump_type || 'patch' }}
+        run: |
+          python3 - << 'EOF'
+          import os
+          import subprocess
+
+          props_path = "version.properties"
+          props = {}
+          if os.path.exists(props_path):
+              with open(props_path, "r", encoding="utf-8") as f:
+                  for line in f:
+                      line = line.strip()
+                      if not line or line.startswith("#") or "=" not in line:
+                          continue
+                      k, v = line.split("=", 1)
+                      props[k.strip()] = v.strip()
+
+          code = int(props.get("versionCode", "1"))
+          name = props.get("versionName", "1.0.0")
+          parts = [int(p) for p in name.split(".")]
+          while len(parts) < 3:
+              parts.append(0)
+          major, minor, patch = parts[0], parts[1], parts[2]
+
+          bump_type = os.environ.get("BUMP_TYPE", "patch")
+          if bump_type == "major":
+              major, minor, patch = major + 1, 0, 0
+          elif bump_type == "minor":
+              minor, patch = minor + 1, 0
+          else:
+              patch += 1
+          code += 1
+
+          existing_tags = set(
+              subprocess.check_output(["git", "tag", "-l"], text=True).splitlines()
+          )
+          while f"v{major}.{minor}.{patch}" in existing_tags:
+              patch += 1
+              code += 1
+
+          next_name = f"{major}.{minor}.{patch}"
+          with open(props_path, "w", encoding="utf-8", newline="\n") as f:
+              f.write("# Auto-bumped by GitHub Actions Release workflow\n")
+              f.write(f"versionCode={code}\n")
+              f.write(f"versionName={next_name}\n")
+
+          github_output = os.environ["GITHUB_OUTPUT"]
+          with open(github_output, "a", encoding="utf-8") as out:
+              out.write(f"version_code={code}\n")
+              out.write(f"version_name={next_name}\n")
+
+          print(f"Bumped to v{next_name} (versionCode={code})")
+          EOF
+
+      - name: Commit and push version bump
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.properties
+          git commit -m "chore(release): bump version to v${{ steps.version.outputs.version_name }} [skip ci]"
+          git push origin HEAD:main
+
+      - name: Decode signing keystore and configure keystore.properties
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > app/release.jks
+          cat << EOF > keystore.properties
+          storeFile=app/release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+
+      - name: Build signed release APK
+        run: ./gradlew assembleRelease -PskipVersionBump=true --no-daemon --console=plain
+
+      - name: Verify APK signature and package release artifact
+        run: |
+          VERSION_NAME="${{ steps.version.outputs.version_name }}"
+          APK_IN="app/build/outputs/apk/release/app-release.apk"
+          mkdir -p dist
+          APK_OUT="dist/lock-v${VERSION_NAME}.apk"
+          cp "$APK_IN" "$APK_OUT"
+
+          APKSIGNER=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs "$APK_OUT"
+
+          (cd dist && sha256sum "lock-v${VERSION_NAME}.apk" > "lock-v${VERSION_NAME}.apk.sha256")
+          cat "dist/lock-v${VERSION_NAME}.apk.sha256"
+
+      - name: Clean up signing files
+        if: always()
+        run: rm -f app/release.jks keystore.properties
+
+      - name: Create and push Git tag
+        run: |
+          VERSION_NAME="${{ steps.version.outputs.version_name }}"
+          VERSION_CODE="${{ steps.version.outputs.version_code }}"
+          git tag -a "v${VERSION_NAME}" -m "Release v${VERSION_NAME} (versionCode ${VERSION_CODE})"
+          git push origin "v${VERSION_NAME}"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION_NAME="${{ steps.version.outputs.version_name }}"
+          VERSION_CODE="${{ steps.version.outputs.version_code }}"
+          SHA256=$(cut -d' ' -f1 "dist/lock-v${VERSION_NAME}.apk.sha256")
+          NOTES_FILE=$(mktemp)
+          {
+            echo "### Release Artifacts"
+            echo "- **Signed APK**: \`lock-v${VERSION_NAME}.apk\` (versionCode \`${VERSION_CODE}\`)"
+            echo "- **SHA-256**: \`${SHA256}\`"
+            echo ""
+            echo "---"
+          } > "$NOTES_FILE"
+          gh release create "v${VERSION_NAME}" \
+            "dist/lock-v${VERSION_NAME}.apk" \
+            "dist/lock-v${VERSION_NAME}.apk.sha256" \
+            --title "One Tap Lock v${VERSION_NAME}" \
+            --notes "$(cat "$NOTES_FILE")" \
+            --generate-notes
+          rm -f "$NOTES_FILE"
+
+      - name: Upload signed APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-release-apk-v${{ steps.version.outputs.version_name }}
+          path: dist/

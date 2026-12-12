@@ -4,6 +4,8 @@
 [![Minimum Android Version](https://img.shields.io/badge/Min%20SDK-24%20(Android%207.0)-green.svg)](https://developer.android.com/)
 [![App Version](https://img.shields.io/badge/Version-1.0.1-orange.svg)](#automatic-release-versioning)
 [![License](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
+[![Privacy Policy](https://img.shields.io/badge/Privacy-Policy-brightgreen.svg)](PRIVACY_POLICY.md)
+[![Third-Party Notices](https://img.shields.io/badge/Notices-Third%20Party-blue.svg)](THIRD_PARTY_LICENSES.md)
 [![Security Level](https://img.shields.io/badge/Security-Least%20Privilege-red.svg)](#security-first-design)
 
 A production-quality, high-performance, and privacy-first Android utility designed to lock the device screen instantly with a single tap. It functions as a lightweight software replacement for the physical power button, keeping resource utilization virtually zero.
@@ -19,7 +21,7 @@ A production-quality, high-performance, and privacy-first Android utility design
 *   **Launcher Shortcut (Long-press)**: Static shortcut ("Lock Screen") visible when long-pressing the app icon. Can be dragged onto the home screen for layout-less instant locking.
 *   **1x1 Home Screen Widget**: A premium, slate-dark gradient circular widget with high contrast and balanced spacing, triggering the lock on tap.
 *   **Quick Settings Tile**: A "Lock Screen" tile that fits directly into the notification tray shortcuts, built with API 34+ compatible intent collapsing.
-*   **Extremely Lightweight**: Built using vanilla Android APIs and Kotlin with minimal dependencies. The compiled release APK size is **under 50KB**.
+*   **Battery Threshold Alert (Optional)**: Lightweight charging alarm accessible via the **Change Battery Percentage** launcher shortcut (`1%–100%`, default `95%`). Plays an alarm chime and speaks `"Battery reached [threshold]%. Unplug it!"` repeatedly until the charger is unplugged or **Stop Alert** is tapped.
 *   **Offline & Private**: Absolutely no network permissions requested. Zero database initializations, background trackers, analytics, telemetry, or advertisements.
 
 ---
@@ -91,7 +93,17 @@ Lock/
 This project is configured with a self-bootstrapping Gradle wrapper.
 
 ### Automatic Release Versioning
-The version details are stored inside [`version.properties`](version.properties). A custom Gradle task `incrementVersion` automatically runs during release builds to increment the version name and version code. 
+The version details are stored inside [`version.properties`](version.properties). A custom Gradle task `incrementVersion` automatically runs during local release builds unless `-PskipVersionBump=true` is passed (used by CI/CD after committing the bumped version).
+
+### GitHub Actions CI/CD (Automated Signed Releases)
+* **CI Verification** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): Runs `testDebugUnitTest`, `lintDebug`, and `assembleDebug` on pull requests and non-`main` branches.
+* **Automated Release** ([`.github/workflows/release.yml`](.github/workflows/release.yml)): Runs on pushes to `main` (skipping `[skip ci]` commits) or manually via **Actions -> Release Signed APK -> Run workflow** (`patch` / `minor` / `major`). It verifies tests & lint, auto-bumps `version.properties`, commits the bump, builds and verifies the signed APK (`lock-v<version>.apk`), creates the `v<version>` Git tag, and publishes the GitHub Release with SHA-256 checksums.
+* **Required GitHub Secrets** (*Settings -> Secrets and variables -> Actions*):
+  * `ANDROID_KEYSTORE_BASE64`: Base64-encoded keystore (`[Convert]::ToBase64String([IO.File]::ReadAllBytes("app\release.jks")) | Set-Clipboard` in PowerShell)
+  * `KEYSTORE_PASSWORD`
+  * `KEY_ALIAS`
+  * `KEY_PASSWORD`
+  * Ensure *Settings -> Actions -> General -> Workflow permissions* allows **Read and write permissions**.
 
 ### Build Debug APK
 Generate an unsigned debug package:
@@ -135,11 +147,49 @@ Output path: `app/build/outputs/apk/debug/app-debug.apk`
     *   To disable Device Admin manually: Search for **"Device admin apps"** in settings, find **One Tap Lock**, and toggle it **OFF**.
     *   Once both permissions are turned off, you can uninstall the app normally.
 
+### Battery Threshold Alert Testing (ADB / Pixel Hardware)
+1. **Install Debug APK**:
+   ```powershell
+   adb install -r app\build\outputs\apk\debug\app-debug.apk
+   ```
+2. **Configure**: Long-press the **One Tap Lock** icon -> tap **Change Battery Percentage** -> choose a threshold (`1%–100%`, default `95%`) -> tap **Save** (grant notification permission when prompted on Android 13+).
+3. **Simulate Battery Levels via ADB** (on Pixel / Android test devices):
+   ```powershell
+   # Simulate charging at 90%, then crossing 95%, then reaching 100%
+   adb shell dumpsys battery set ac 1
+   adb shell dumpsys battery set status 2
+   adb shell dumpsys battery set level 90
+   adb shell dumpsys battery set level 95
+   adb shell dumpsys battery set level 100
+
+   # Simulate unplugging the charger (must immediately silence alarm and speech)
+   adb shell dumpsys battery unplug
+
+   # Restore real hardware battery reporting after testing
+   adb shell dumpsys battery reset
+   ```
+4. **Android-Version-Specific Limitations**:
+   * **Android 8.0+ (API 26+)**: `ACTION_BATTERY_CHANGED` cannot be declared in `AndroidManifest.xml`; it is registered dynamically inside `BatteryMonitorService`.
+   * **Android 12+ (API 31+)**: Starting a foreground service directly from a background `ACTION_POWER_CONNECTED` broadcast throws `ForegroundServiceStartNotAllowedException`. Enable monitoring from `BatteryThresholdActivity` so the lightweight `specialUse` foreground service starts in foreground; if killed/restarted on `BOOT_COMPLETED` and blocked by OS policy (especially Android 15+), a tap-to-resume notification is posted instead of crashing.
+   * **Android 13+ (API 33+)**: Denying `POST_NOTIFICATIONS` hides the ongoing notification and **Stop Alert** action button, though alarm audio and TextToSpeech still function; unplugging the charger stops the alert immediately.
+   * **Android 14+ (API 34+)**: `BatteryMonitorService` declares `foregroundServiceType="specialUse"` with `PROPERTY_SPECIAL_USE_FGS_SUBTYPE`.
+   * **Do Not Disturb (DND)**: System alarm volume is never silently forced if DND restricts interruptions.
+
 ---
 
-## 📄 License
+## ⚖️ Legal & Trademark Disclaimers
 
-This project is licensed under the **MIT License**.
+* **Trademarks**: Android, Google Pixel, Google Play, and Material Design are trademarks of Google LLC. One Tap Lock is an independent open-source project and is not affiliated with, authorized, maintained, sponsored, or endorsed by Google LLC or any of its affiliates.
+* **Banking / UPI Applications Notice**: As a fraud-prevention measure mandated by regulatory guidelines (such as NPCI), certain banking and payment applications (e.g., BHIM, Google Pay, PhonePe) block operation when third-party Accessibility Services are active. If you frequently use banking apps on your device, enable the **Standard Admin Lock** method (which uses no accessibility services, has 0.00% battery draw, and leaves all banking/UPI apps completely unhindered).
+* **Privacy & Data Protection**: Read our complete [Privacy Policy](PRIVACY_POLICY.md).
+
+---
+
+## 📄 License & Attribution
+
+This project is licensed under the [MIT License](LICENSE).
+
+Third-party assets (such as Google Material Design Icons and AndroidX components) are subject to their respective open-source licenses. For complete attribution notices, please refer to [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 ```text
 MIT License

@@ -2,6 +2,7 @@
 .gradle/
 build/
 app/build/
+dist/
 
 # Local configuration files (contains local SDK paths)
 local.properties
