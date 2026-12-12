@@ -55,7 +55,7 @@ jobs:
           fi
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -65,7 +65,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests and lint gate
-        run: ./gradlew testDebugUnitTest lintDebug --no-daemon --console=plain
+        run: ./gradlew testDebugUnitTest lintDebug --max-workers=2 --no-daemon --console=plain
 
       - name: Auto-bump version in version.properties
         id: version

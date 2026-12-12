@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -30,7 +30,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests, lint, and assembleDebug
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon --console=plain
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --max-workers=2 --no-daemon --console=plain
 
       - name: Upload unit test report
         if: always()
