@@ -1,13 +1,20 @@
 package com.HrshD1eux.Lock
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.View
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +32,8 @@ class BatteryThresholdActivity : AppCompatActivity() {
     private lateinit var sliderThreshold: Slider
     private lateinit var switchEnableMonitoring: MaterialSwitch
     private lateinit var switchMaximizeVolume: MaterialSwitch
+    private lateinit var cardBatteryOptimization: MaterialCardView
+    private lateinit var btnAppBatterySettings: MaterialButton
     private lateinit var btnSave: MaterialButton
 
     private var pendingSave: Triple<Boolean, Int, Boolean>? = null
@@ -54,6 +63,8 @@ class BatteryThresholdActivity : AppCompatActivity() {
         sliderThreshold = findViewById(R.id.slider_threshold)
         switchEnableMonitoring = findViewById(R.id.switch_enable_monitoring)
         switchMaximizeVolume = findViewById(R.id.switch_maximize_volume)
+        cardBatteryOptimization = findViewById(R.id.card_battery_optimization)
+        btnAppBatterySettings = findViewById(R.id.btn_app_battery_settings)
         btnSave = findViewById(R.id.btn_save_threshold)
 
         sliderThreshold.valueFrom = BatteryPreferences.MIN_THRESHOLD.toFloat()
@@ -64,6 +75,13 @@ class BatteryThresholdActivity : AppCompatActivity() {
 
         sliderThreshold.addOnChangeListener { _, value, _ ->
             updatePercentLabel(value.toInt())
+        }
+
+        btnAppBatterySettings.setOnClickListener {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
+            }
+            startActivity(intent)
         }
 
         uiScope.launch {
@@ -93,9 +111,24 @@ class BatteryThresholdActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        updateBatteryOptimizationBanner()
+    }
+
     override fun onDestroy() {
         uiScope.cancel()
         super.onDestroy()
+    }
+
+    private fun updateBatteryOptimizationBanner() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            cardBatteryOptimization.visibility = View.GONE
+            return
+        }
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val isUnrestricted = powerManager.isIgnoringBatteryOptimizations(packageName)
+        cardBatteryOptimization.visibility = if (isUnrestricted) View.GONE else View.VISIBLE
     }
 
     private fun updatePercentLabel(percent: Int) {
@@ -115,13 +148,27 @@ class BatteryThresholdActivity : AppCompatActivity() {
                 maximizeAlarmVolume = maximizeVolume
             )
 
+            val reading = BatteryStateManager.readCurrentBattery(this@BatteryThresholdActivity)
+            val isChargingNow = reading?.isCharging == true
+
             if (enabled) {
-                BatteryMonitorService.notifyConfigUpdated(this@BatteryThresholdActivity)
-                Toast.makeText(
-                    this@BatteryThresholdActivity,
-                    getString(R.string.battery_alert_saved_enabled, threshold),
-                    Toast.LENGTH_SHORT
-                ).show()
+                if (isChargingNow) {
+                    BatteryMonitorService.notifyConfigUpdated(this@BatteryThresholdActivity)
+                    Toast.makeText(
+                        this@BatteryThresholdActivity,
+                        getString(R.string.battery_alert_saved_enabled, threshold),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    if (BatteryMonitorService.isServiceRunning) {
+                        BatteryMonitorService.notifyConfigUpdated(this@BatteryThresholdActivity)
+                    }
+                    Toast.makeText(
+                        this@BatteryThresholdActivity,
+                        getString(R.string.battery_alert_saved_standby, threshold),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             } else {
                 BatteryAlertController.stopActiveAlertIfAny()
                 if (BatteryMonitorService.isServiceRunning) {

@@ -2,6 +2,7 @@ package com.HrshD1eux.Lock
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -11,7 +12,8 @@ import java.util.UUID
 
 /**
  * Manages a single Android TextToSpeech instance configured with USAGE_ALARM attributes.
- * Handles asynchronous initialization, failures, utterance completion, and clean shutdown.
+ * Supports sequential English and Hindi announcements, handles asynchronous initialization,
+ * missing language packs, utterance completion, and clean shutdown.
  */
 class BatterySpeechEngine(private val context: Context) {
 
@@ -22,11 +24,27 @@ class BatterySpeechEngine(private val context: Context) {
         FAILED
     }
 
+    enum class AnnouncementLanguage {
+        ENGLISH,
+        HINDI
+    }
+
     private val lock = Any()
     private var tts: TextToSpeech? = null
+
     @Volatile
     var initState: InitState = InitState.UNINITIALIZED
         private set
+
+    @Volatile
+    var isEnglishAvailable: Boolean = false
+        private set
+
+    @Volatile
+    var isHindiAvailable: Boolean = false
+        private set
+
+    private var englishLocale: Locale = Locale.US
 
     fun initialize(onComplete: ((Boolean) -> Unit)? = null) {
         synchronized(lock) {
@@ -53,20 +71,46 @@ class BatterySpeechEngine(private val context: Context) {
                                 .build()
                             engine.setAudioAttributes(alarmAttributes)
 
-                            val langResult = engine.setLanguage(Locale.getDefault())
-                            if (langResult == TextToSpeech.LANG_MISSING_DATA ||
-                                langResult == TextToSpeech.LANG_NOT_SUPPORTED
-                            ) {
-                                // Fallback to US English if device locale data is unavailable
-                                val fallbackResult = engine.setLanguage(Locale.US)
-                                success = fallbackResult != TextToSpeech.LANG_MISSING_DATA &&
-                                    fallbackResult != TextToSpeech.LANG_NOT_SUPPORTED
-                            } else {
-                                success = true
+                            val enUsAvailable = isLocaleSupported(engine, Locale.US)
+                            val enInAvailable = isLocaleSupported(engine, LOCALE_EN_IN)
+                            val enGenericAvailable = isLocaleSupported(engine, Locale.ENGLISH)
+
+                            when {
+                                enUsAvailable -> {
+                                    englishLocale = Locale.US
+                                    isEnglishAvailable = true
+                                }
+                                enInAvailable -> {
+                                    englishLocale = LOCALE_EN_IN
+                                    isEnglishAvailable = true
+                                }
+                                enGenericAvailable -> {
+                                    englishLocale = Locale.ENGLISH
+                                    isEnglishAvailable = true
+                                }
+                                else -> {
+                                    isEnglishAvailable = false
+                                }
                             }
 
+                            isHindiAvailable = isLocaleSupported(engine, LOCALE_HI_IN) ||
+                                isLocaleSupported(engine, LOCALE_HI)
+
+                            if (isEnglishAvailable) {
+                                engine.language = englishLocale
+                            } else if (isHindiAvailable) {
+                                engine.language = if (isLocaleSupported(engine, LOCALE_HI_IN)) {
+                                    LOCALE_HI_IN
+                                } else {
+                                    LOCALE_HI
+                                }
+                            }
+
+                            success = isEnglishAvailable || isHindiAvailable
                             initState = if (success) InitState.READY else InitState.FAILED
                         } else {
+                            isEnglishAvailable = false
+                            isHindiAvailable = false
                             initState = InitState.FAILED
                         }
                     }
@@ -74,6 +118,8 @@ class BatterySpeechEngine(private val context: Context) {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "TextToSpeech instantiation failed: ${e.message}")
+                isEnglishAvailable = false
+                isHindiAvailable = false
                 initState = InitState.FAILED
                 onComplete?.invoke(false)
             }
@@ -82,12 +128,32 @@ class BatterySpeechEngine(private val context: Context) {
 
     fun speak(
         message: String,
+        language: AnnouncementLanguage = AnnouncementLanguage.ENGLISH,
         onDone: () -> Unit,
         onError: () -> Unit
     ): Boolean {
         synchronized(lock) {
             val engine = tts
             if (engine == null || initState != InitState.READY) {
+                return false
+            }
+
+            val targetLocale = when (language) {
+                AnnouncementLanguage.ENGLISH -> {
+                    if (!isEnglishAvailable) return false
+                    englishLocale
+                }
+                AnnouncementLanguage.HINDI -> {
+                    if (!isHindiAvailable) return false
+                    if (isLocaleSupported(engine, LOCALE_HI_IN)) LOCALE_HI_IN else LOCALE_HI
+                }
+            }
+
+            val langSetResult = engine.setLanguage(targetLocale)
+            if (langSetResult == TextToSpeech.LANG_MISSING_DATA ||
+                langSetResult == TextToSpeech.LANG_NOT_SUPPORTED
+            ) {
+                Log.w(TAG, "TTS language unavailable for $targetLocale: code=$langSetResult")
                 return false
             }
 
@@ -122,7 +188,7 @@ class BatterySpeechEngine(private val context: Context) {
             })
 
             val params = Bundle().apply {
-                putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_ALARM)
+                putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM)
             }
             val result = engine.speak(message, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
             return result == TextToSpeech.SUCCESS
@@ -148,6 +214,8 @@ class BatterySpeechEngine(private val context: Context) {
         val engine = tts
         tts = null
         initState = InitState.UNINITIALIZED
+        isEnglishAvailable = false
+        isHindiAvailable = false
         if (engine != null) {
             try {
                 engine.stop()
@@ -160,11 +228,27 @@ class BatterySpeechEngine(private val context: Context) {
         }
     }
 
+    private fun isLocaleSupported(engine: TextToSpeech, locale: Locale): Boolean {
+        return try {
+            val availability = engine.isLanguageAvailable(locale)
+            availability >= TextToSpeech.LANG_AVAILABLE
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     companion object {
         private const val TAG = "BatterySpeechEngine"
+        private val LOCALE_EN_IN = Locale("en", "IN")
+        private val LOCALE_HI_IN = Locale("hi", "IN")
+        private val LOCALE_HI = Locale("hi")
 
         fun formatAnnouncement(thresholdPercent: Int): String {
             return "Battery reached $thresholdPercent%. Unplug it!"
+        }
+
+        fun formatHindiAnnouncement(thresholdPercent: Int): String {
+            return "फोन की बैटरी $thresholdPercent प्रतिशत हो गई है, इसको चार्जिंग से हटा दो!"
         }
     }
 }

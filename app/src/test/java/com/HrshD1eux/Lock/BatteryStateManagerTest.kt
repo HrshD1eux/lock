@@ -98,10 +98,12 @@ class BatteryStateManagerTest {
         assertEquals(BatteryMonitorState.IDLE, disconnect.newState)
         assertTrue(disconnect.shouldStopAlert)
         assertFalse(disconnect.sessionAcknowledged)
+        assertFalse(disconnect.shouldRunService)
 
         val reconnect = manager.onPowerConnected(currentLevel = 95)
         assertEquals(BatteryMonitorState.ALERTING, reconnect.newState)
         assertTrue(reconnect.shouldStartAlert)
+        assertTrue(reconnect.shouldRunService)
     }
 
     @Test
@@ -197,10 +199,45 @@ class BatteryStateManagerTest {
     }
 
     @Test
-    fun `speech announcement dynamically formats threshold`() {
+    fun `speech announcement dynamically formats threshold in English and Hindi`() {
         assertEquals("Battery reached 95%. Unplug it!", BatterySpeechEngine.formatAnnouncement(95))
         assertEquals("Battery reached 93%. Unplug it!", BatterySpeechEngine.formatAnnouncement(93))
         assertEquals("Battery reached 1%. Unplug it!", BatterySpeechEngine.formatAnnouncement(1))
         assertEquals("Battery reached 100%. Unplug it!", BatterySpeechEngine.formatAnnouncement(100))
+
+        assertEquals(
+            "फोन की बैटरी 90 प्रतिशत हो गई है, इसको चार्जिंग से हटा दो!",
+            BatterySpeechEngine.formatHindiAnnouncement(90)
+        )
+        assertEquals(
+            "फोन की बैटरी 95 प्रतिशत हो गई है, इसको चार्जिंग से हटा दो!",
+            BatterySpeechEngine.formatHindiAnnouncement(95)
+        )
+    }
+
+    @Test
+    fun `service runs only while enabled and charger is connected`() {
+        val manager = BatteryStateManager(initialEnabled = true, initialThreshold = 90)
+
+        val restoredUnplugged = manager.restore(
+            enabled = true,
+            threshold = 90,
+            persistedAcknowledged = false,
+            currentReading = BatteryReading(levelPercent = 50, isCharging = false)
+        )
+        assertEquals(BatteryMonitorState.IDLE, restoredUnplugged.newState)
+        assertFalse(restoredUnplugged.shouldRunService)
+
+        val pluggedIn = manager.onPowerConnected(currentLevel = 50)
+        assertEquals(BatteryMonitorState.CHARGING, pluggedIn.newState)
+        assertTrue(pluggedIn.shouldRunService)
+
+        val manualStoppedWhilePlugged = manager.onManualStop()
+        assertEquals(BatteryMonitorState.ACKNOWLEDGED, manualStoppedWhilePlugged.newState)
+        assertTrue(manualStoppedWhilePlugged.shouldRunService)
+
+        val unpluggedAfterAck = manager.onPowerDisconnected()
+        assertEquals(BatteryMonitorState.IDLE, unpluggedAfterAck.newState)
+        assertFalse(unpluggedAfterAck.shouldRunService)
     }
 }

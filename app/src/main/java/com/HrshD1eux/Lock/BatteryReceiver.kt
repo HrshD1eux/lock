@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Manifest receiver for charger connection/disconnection and device reboot events.
+ * Starts BatteryMonitorService automatically when the charger connects (if monitoring is enabled),
+ * and ensures all audio and monitoring stop immediately when unplugged.
  * Never declares ACTION_BATTERY_CHANGED in the manifest.
  */
 class BatteryReceiver : BroadcastReceiver() {
@@ -25,8 +27,10 @@ class BatteryReceiver : BroadcastReceiver() {
 
         when (action) {
             Intent.ACTION_POWER_DISCONNECTED -> {
-                // Immediately silence any active audio in-process before async work
+                // Highest priority: immediately silence active audio and cancel any resume prompt
                 BatteryAlertController.stopActiveAlertIfAny()
+                val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                manager.cancel(BatteryMonitorService.RESUME_NOTIFICATION_ID)
 
                 if (BatteryMonitorService.isServiceRunning) {
                     BatteryMonitorService.notifyPowerDisconnected(appContext)
@@ -41,7 +45,29 @@ class BatteryReceiver : BroadcastReceiver() {
                     }
                 }
             }
-            Intent.ACTION_POWER_CONNECTED,
+            Intent.ACTION_POWER_CONNECTED -> {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val prefs = BatteryPreferences(appContext)
+                        val config = prefs.getConfig()
+                        if (!config.enabled) {
+                            return@launch
+                        }
+
+                        if (!BatteryMonitorService.isServiceRunning) {
+                            prefs.setSessionAcknowledged(false)
+                        }
+                        tryStartForegroundServiceOrNotify(
+                            context = appContext,
+                            config = config,
+                            fromPowerConnected = true
+                        )
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
             Intent.ACTION_BOOT_COMPLETED -> {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
@@ -52,13 +78,21 @@ class BatteryReceiver : BroadcastReceiver() {
                             return@launch
                         }
 
-                        if (action == Intent.ACTION_POWER_CONNECTED && !BatteryMonitorService.isServiceRunning) {
-                            // Starting a fresh charging session
-                            prefs.setSessionAcknowledged(false)
+                        val reading = BatteryStateManager.readCurrentBattery(appContext)
+                        if (reading?.isCharging != true) {
+                            // Do not start background service after reboot while unplugged (0% idle drain)
+                            if (config.sessionAcknowledged) {
+                                prefs.setSessionAcknowledged(false)
+                            }
+                            return@launch
                         }
 
                         if (!BatteryMonitorService.isServiceRunning) {
-                            tryStartForegroundServiceOrNotify(appContext, config)
+                            tryStartForegroundServiceOrNotify(
+                                context = appContext,
+                                config = config,
+                                fromPowerConnected = false
+                            )
                         }
                     } finally {
                         pendingResult.finish()
@@ -68,9 +102,17 @@ class BatteryReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun tryStartForegroundServiceOrNotify(context: Context, config: BatteryConfig) {
+    private fun tryStartForegroundServiceOrNotify(
+        context: Context,
+        config: BatteryConfig,
+        fromPowerConnected: Boolean
+    ) {
         try {
-            BatteryMonitorService.startOrSync(context)
+            if (fromPowerConnected) {
+                BatteryMonitorService.startOnPowerConnected(context)
+            } else {
+                BatteryMonitorService.startOrSync(context)
+            }
         } catch (e: Exception) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 e is ForegroundServiceStartNotAllowedException
@@ -90,7 +132,7 @@ class BatteryReceiver : BroadcastReceiver() {
         BatteryMonitorService.createNotificationChannels(context, manager)
 
         val serviceIntent = Intent(context, BatteryMonitorService::class.java).apply {
-            action = BatteryMonitorService.ACTION_START_OR_SYNC
+            action = BatteryMonitorService.ACTION_POWER_CONNECTED_EVENT
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val pendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -114,11 +156,7 @@ class BatteryReceiver : BroadcastReceiver() {
         } else {
             context.getString(R.string.battery_notif_resume_title)
         }
-        val text = if (isAboveOnConnect) {
-            context.getString(R.string.battery_notif_resume_text)
-        } else {
-            context.getString(R.string.battery_notif_resume_text)
-        }
+        val text = context.getString(R.string.battery_notif_resume_text)
 
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_battery_alert)

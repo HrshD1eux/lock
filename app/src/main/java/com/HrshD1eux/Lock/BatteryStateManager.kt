@@ -24,7 +24,12 @@ data class StateTransition(
     val shouldStopAlert: Boolean,
     val sessionAcknowledged: Boolean,
     val sessionAcknowledgedChanged: Boolean
-)
+) {
+    val shouldRunService: Boolean
+        get() = newState == BatteryMonitorState.CHARGING ||
+            newState == BatteryMonitorState.ALERTING ||
+            newState == BatteryMonitorState.ACKNOWLEDGED
+}
 
 /**
  * Thread-safe state machine managing battery threshold evaluation and charging session lifecycles.

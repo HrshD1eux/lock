@@ -214,10 +214,78 @@ class BatteryAlertController(context: Context) {
     }
 
     private fun speakCurrentThreshold(gen: Long) {
-        synchronized(lock) {
+        synchronized<Unit>(lock) {
             if (!isGenerationValid(gen)) return
 
-            val message = BatterySpeechEngine.formatAnnouncement(currentThreshold)
+            if (speechEngine.isEnglishAvailable) {
+                val message = BatterySpeechEngine.formatAnnouncement(currentThreshold)
+                val timeoutRunnable = Runnable {
+                    synchronized(lock) {
+                        if (isGenerationValid(gen)) {
+                            speechEngine.stop()
+                            speakHindiOrNextCycle(gen)
+                        }
+                    }
+                }
+                mainHandler.postDelayed(timeoutRunnable, SPEECH_TIMEOUT_MS)
+
+                val spoken = speechEngine.speak(
+                    message = message,
+                    language = BatterySpeechEngine.AnnouncementLanguage.ENGLISH,
+                    onDone = {
+                        mainHandler.post {
+                            synchronized(lock) {
+                                mainHandler.removeCallbacks(timeoutRunnable)
+                                speakHindiOrNextCycle(gen)
+                            }
+                        }
+                    },
+                    onError = {
+                        mainHandler.post {
+                            synchronized(lock) {
+                                mainHandler.removeCallbacks(timeoutRunnable)
+                                if (isGenerationValid(gen)) {
+                                    if (speechEngine.isHindiAvailable) {
+                                        speakHindiPhase(gen)
+                                    } else {
+                                        audioPlayer.start(looping = true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                )
+
+                if (!spoken) {
+                    mainHandler.removeCallbacks(timeoutRunnable)
+                    if (speechEngine.isHindiAvailable) {
+                        speakHindiPhase(gen)
+                    } else {
+                        audioPlayer.start(looping = true)
+                    }
+                }
+            } else if (speechEngine.isHindiAvailable) {
+                speakHindiPhase(gen)
+            } else {
+                audioPlayer.start(looping = true)
+            }
+        }
+    }
+
+    private fun speakHindiOrNextCycle(gen: Long) {
+        if (!isGenerationValid(gen)) return
+        if (speechEngine.isHindiAvailable) {
+            speakHindiPhase(gen)
+        } else {
+            scheduleNextCycle(gen)
+        }
+    }
+
+    private fun speakHindiPhase(gen: Long) {
+        synchronized<Unit>(lock) {
+            if (!isGenerationValid(gen)) return
+
+            val hindiMessage = BatterySpeechEngine.formatHindiAnnouncement(currentThreshold)
             val timeoutRunnable = Runnable {
                 synchronized(lock) {
                     if (isGenerationValid(gen)) {
@@ -229,7 +297,8 @@ class BatteryAlertController(context: Context) {
             mainHandler.postDelayed(timeoutRunnable, SPEECH_TIMEOUT_MS)
 
             val spoken = speechEngine.speak(
-                message = message,
+                message = hindiMessage,
+                language = BatterySpeechEngine.AnnouncementLanguage.HINDI,
                 onDone = {
                     mainHandler.post {
                         synchronized(lock) {
@@ -242,10 +311,7 @@ class BatteryAlertController(context: Context) {
                     mainHandler.post {
                         synchronized(lock) {
                             mainHandler.removeCallbacks(timeoutRunnable)
-                            if (isGenerationValid(gen)) {
-                                // Fallback to looping ringtone if speech fails mid-session
-                                audioPlayer.start(looping = true)
-                            }
+                            scheduleNextCycle(gen)
                         }
                     }
                 }
@@ -253,7 +319,7 @@ class BatteryAlertController(context: Context) {
 
             if (!spoken) {
                 mainHandler.removeCallbacks(timeoutRunnable)
-                audioPlayer.start(looping = true)
+                scheduleNextCycle(gen)
             }
         }
     }

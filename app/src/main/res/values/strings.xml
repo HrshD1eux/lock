@@ -60,7 +60,10 @@
     <string name="battery_threshold_max">100%</string>
     <string name="battery_alert_percent_format">%1$d%%</string>
     <string name="battery_alert_saved_enabled">Battery alert saved (%1$d%%)</string>
+    <string name="battery_alert_saved_standby">Battery alert saved (%1$d%%) — activates on plug-in</string>
     <string name="battery_alert_saved_disabled">Battery alert disabled</string>
+    <string name="battery_unrestricted_hint">For automatic start when charger plugs in (Android 12+), set App Battery Usage to Unrestricted in App Info. Service stops automatically on unplug.</string>
+    <string name="battery_unrestricted_button">Open App Settings</string>
     <string name="battery_notification_denied_hint">Notifications denied: alerts will still sound, but the Stop button requires notification permission.</string>
 
     <string name="battery_channel_monitor_name">Battery Monitoring</string>

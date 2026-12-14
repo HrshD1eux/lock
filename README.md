@@ -21,7 +21,7 @@ A production-quality, high-performance, and privacy-first Android utility design
 *   **Launcher Shortcut (Long-press)**: Static shortcut ("Lock Screen") visible when long-pressing the app icon. Can be dragged onto the home screen for layout-less instant locking.
 *   **1x1 Home Screen Widget**: A premium, slate-dark gradient circular widget with high contrast and balanced spacing, triggering the lock on tap.
 *   **Quick Settings Tile**: A "Lock Screen" tile that fits directly into the notification tray shortcuts, built with API 34+ compatible intent collapsing.
-*   **Battery Threshold Alert (Optional)**: Lightweight charging alarm accessible via the **Change Battery Percentage** launcher shortcut (`1%–100%`, default `95%`). Plays an alarm chime and speaks `"Battery reached [threshold]%. Unplug it!"` repeatedly until the charger is unplugged or **Stop Alert** is tapped.
+*   **Battery Threshold Alert (Optional)**: Lightweight charging alarm accessible via the **Change Battery Percentage** launcher shortcut (`1%–100%`, default `95%`). Automatically activates when the charger is plugged in and stops completely when unplugged (0% idle background drain). Plays an alarm chime followed by English (`"Battery reached [threshold]%. Unplug it!"`) and Hindi (`"फोन की बैटरी [threshold] प्रतिशत हो गई है, इसको चार्जिंग से हटा दो!"`) voice alerts until unplugged or stopped.
 *   **Offline & Private**: Absolutely no network permissions requested. Zero database initializations, background trackers, analytics, telemetry, or advertisements.
 
 ---
@@ -170,7 +170,7 @@ Output path: `app/build/outputs/apk/debug/app-debug.apk`
    ```
 4. **Android-Version-Specific Limitations**:
    * **Android 8.0+ (API 26+)**: `ACTION_BATTERY_CHANGED` cannot be declared in `AndroidManifest.xml`; it is registered dynamically inside `BatteryMonitorService`.
-   * **Android 12+ (API 31+)**: Starting a foreground service directly from a background `ACTION_POWER_CONNECTED` broadcast throws `ForegroundServiceStartNotAllowedException`. Enable monitoring from `BatteryThresholdActivity` so the lightweight `specialUse` foreground service starts in foreground; if killed/restarted on `BOOT_COMPLETED` and blocked by OS policy (especially Android 15+), a tap-to-resume notification is posted instead of crashing.
+   * **Android 12+ (API 31+)**: Starting a foreground service directly from a background `ACTION_POWER_CONNECTED` broadcast throws `ForegroundServiceStartNotAllowedException` unless the app's Battery Usage is set to **Unrestricted** in App Info (or the app is opened while charging). When restricted, a tap-to-activate notification is posted safely instead of crashing. On unplug (`ACTION_POWER_DISCONNECTED`), the monitoring service stops itself completely so zero background service runs when unplugged.
    * **Android 13+ (API 33+)**: Denying `POST_NOTIFICATIONS` hides the ongoing notification and **Stop Alert** action button, though alarm audio and TextToSpeech still function; unplugging the charger stops the alert immediately.
    * **Android 14+ (API 34+)**: `BatteryMonitorService` declares `foregroundServiceType="specialUse"` with `PROPERTY_SPECIAL_USE_FGS_SUBTYPE`.
    * **Do Not Disturb (DND)**: System alarm volume is never silently forced if DND restricts interruptions.
