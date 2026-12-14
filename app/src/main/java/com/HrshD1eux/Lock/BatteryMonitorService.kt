@@ -37,6 +37,10 @@ class BatteryMonitorService : Service() {
     @Volatile
     private var maximizeAlarmVolume = false
     @Volatile
+    private var englishVoiceName = ""
+    @Volatile
+    private var hindiVoiceName = ""
+    @Volatile
     private var stateRestored = false
     private var receiverRegistered = false
 
@@ -123,6 +127,8 @@ class BatteryMonitorService : Service() {
                 serviceScope.launch {
                     val config = preferences.getConfig()
                     maximizeAlarmVolume = config.maximizeAlarmVolume
+                    englishVoiceName = config.englishVoiceName
+                    hindiVoiceName = config.hindiVoiceName
                     val reading = BatteryStateManager.readCurrentBattery(this@BatteryMonitorService)
 
                     val transition = if (!stateRestored) {
@@ -142,7 +148,11 @@ class BatteryMonitorService : Service() {
                     }
 
                     if (stateManager.state == BatteryMonitorState.ALERTING) {
-                        alertController.updateThresholdWhileAlerting(config.thresholdPercent)
+                        alertController.updateThresholdWhileAlerting(
+                            config.thresholdPercent,
+                            englishVoiceName,
+                            hindiVoiceName
+                        )
                     }
                     handleTransition(transition, forceNotificationUpdate = true)
                 }
@@ -188,6 +198,8 @@ class BatteryMonitorService : Service() {
         serviceScope.launch {
             val config = preferences.getConfig()
             maximizeAlarmVolume = config.maximizeAlarmVolume
+            englishVoiceName = config.englishVoiceName
+            hindiVoiceName = config.hindiVoiceName
 
             if (!config.enabled) {
                 alertController.stopAlert()
@@ -225,7 +237,12 @@ class BatteryMonitorService : Service() {
             alertController.stopAlert()
         }
         if (transition.shouldStartAlert) {
-            alertController.startAlert(stateManager.thresholdPercent, maximizeAlarmVolume)
+            alertController.startAlert(
+                thresholdPercent = stateManager.thresholdPercent,
+                maximizeAlarmVolume = maximizeAlarmVolume,
+                englishVoiceName = englishVoiceName,
+                hindiVoiceName = hindiVoiceName
+            )
         }
         if (transition.sessionAcknowledgedChanged) {
             val ack = transition.sessionAcknowledged

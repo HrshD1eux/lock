@@ -77,13 +77,19 @@ class BatteryAlertController(context: Context) {
         }
     }
 
-    fun startAlert(thresholdPercent: Int, maximizeAlarmVolume: Boolean) {
+    fun startAlert(
+        thresholdPercent: Int,
+        maximizeAlarmVolume: Boolean,
+        englishVoiceName: String = "",
+        hindiVoiceName: String = ""
+    ) {
         synchronized(lock) {
             currentThreshold = BatteryPreferences.clampThreshold(thresholdPercent)
             boostVolume = maximizeAlarmVolume
 
             if (isAlerting) {
-                // Already alerting: update threshold dynamically for next speech cycle, do not duplicate
+                // Already alerting: update threshold and voice dynamically for next speech cycle
+                speechEngine.updatePreferredVoices(englishVoiceName, hindiVoiceName)
                 return
             }
 
@@ -96,7 +102,10 @@ class BatteryAlertController(context: Context) {
             val focusResult = requestAlarmAudioFocus()
 
             // Initialize TTS during the initial ringtone phase
-            speechEngine.initialize()
+            speechEngine.initialize(
+                preferredEnglishVoice = englishVoiceName,
+                preferredHindiVoice = hindiVoiceName
+            )
 
             if (focusResult == AudioManager.AUDIOFOCUS_REQUEST_FAILED) {
                 // Respect active call/audio lock; retry softly after delay rather than failing silently
@@ -119,8 +128,13 @@ class BatteryAlertController(context: Context) {
         }
     }
 
-    fun updateThresholdWhileAlerting(thresholdPercent: Int) {
+    fun updateThresholdWhileAlerting(
+        thresholdPercent: Int,
+        englishVoiceName: String = "",
+        hindiVoiceName: String = ""
+    ) {
         currentThreshold = BatteryPreferences.clampThreshold(thresholdPercent)
+        speechEngine.updatePreferredVoices(englishVoiceName, hindiVoiceName)
     }
 
     fun stopAlert() {

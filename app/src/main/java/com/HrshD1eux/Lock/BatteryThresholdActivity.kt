@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,6 +18,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
+import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,13 +30,24 @@ class BatteryThresholdActivity : AppCompatActivity() {
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var preferences: BatteryPreferences
+    private lateinit var previewSpeechEngine: BatterySpeechEngine
+
     private lateinit var textThresholdValue: TextView
     private lateinit var sliderThreshold: Slider
     private lateinit var switchEnableMonitoring: MaterialSwitch
     private lateinit var switchMaximizeVolume: MaterialSwitch
+    private lateinit var dropdownEnglishVoice: MaterialAutoCompleteTextView
+    private lateinit var dropdownHindiVoice: MaterialAutoCompleteTextView
+    private lateinit var btnTestVoice: MaterialButton
+    private lateinit var btnTtsSettings: MaterialButton
     private lateinit var cardBatteryOptimization: MaterialCardView
     private lateinit var btnAppBatterySettings: MaterialButton
     private lateinit var btnSave: MaterialButton
+
+    private var englishOptions: List<VoiceOption> = emptyList()
+    private var hindiOptions: List<VoiceOption> = emptyList()
+    private var selectedEnglishVoice: String = ""
+    private var selectedHindiVoice: String = ""
 
     private var pendingSave: Triple<Boolean, Int, Boolean>? = null
 
@@ -58,11 +71,16 @@ class BatteryThresholdActivity : AppCompatActivity() {
         setContentView(R.layout.activity_battery_threshold)
 
         preferences = BatteryPreferences(this)
+        previewSpeechEngine = BatterySpeechEngine(this)
 
         textThresholdValue = findViewById(R.id.text_threshold_value)
         sliderThreshold = findViewById(R.id.slider_threshold)
         switchEnableMonitoring = findViewById(R.id.switch_enable_monitoring)
         switchMaximizeVolume = findViewById(R.id.switch_maximize_volume)
+        dropdownEnglishVoice = findViewById(R.id.dropdown_english_voice)
+        dropdownHindiVoice = findViewById(R.id.dropdown_hindi_voice)
+        btnTestVoice = findViewById(R.id.btn_test_voice)
+        btnTtsSettings = findViewById(R.id.btn_tts_settings)
         cardBatteryOptimization = findViewById(R.id.card_battery_optimization)
         btnAppBatterySettings = findViewById(R.id.btn_app_battery_settings)
         btnSave = findViewById(R.id.btn_save_threshold)
@@ -75,6 +93,24 @@ class BatteryThresholdActivity : AppCompatActivity() {
 
         sliderThreshold.addOnChangeListener { _, value, _ ->
             updatePercentLabel(value.toInt())
+        }
+
+        dropdownEnglishVoice.setOnItemClickListener { _, _, position, _ ->
+            selectedEnglishVoice = englishOptions.getOrNull(position)?.voiceName ?: ""
+            previewSpeechEngine.updatePreferredVoices(selectedEnglishVoice, selectedHindiVoice)
+        }
+
+        dropdownHindiVoice.setOnItemClickListener { _, _, position, _ ->
+            selectedHindiVoice = hindiOptions.getOrNull(position)?.voiceName ?: ""
+            previewSpeechEngine.updatePreferredVoices(selectedEnglishVoice, selectedHindiVoice)
+        }
+
+        btnTestVoice.setOnClickListener {
+            testSelectedVoice()
+        }
+
+        btnTtsSettings.setOnClickListener {
+            openSystemTtsSettings()
         }
 
         btnAppBatterySettings.setOnClickListener {
@@ -92,6 +128,9 @@ class BatteryThresholdActivity : AppCompatActivity() {
             // On first configuration, pre-enable monitoring so Save activates it immediately
             switchEnableMonitoring.isChecked = if (config.hasConfigured) config.enabled else true
             switchMaximizeVolume.isChecked = config.maximizeAlarmVolume
+            selectedEnglishVoice = config.englishVoiceName
+            selectedHindiVoice = config.hindiVoiceName
+            refreshVoiceDropdowns()
         }
 
         btnSave.setOnClickListener {
@@ -114,11 +153,122 @@ class BatteryThresholdActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateBatteryOptimizationBanner()
+        if (previewSpeechEngine.initState == BatterySpeechEngine.InitState.READY) {
+            populateVoiceAdapters()
+        } else if (::preferences.isInitialized) {
+            refreshVoiceDropdowns()
+        }
     }
 
     override fun onDestroy() {
+        previewSpeechEngine.shutdown()
         uiScope.cancel()
         super.onDestroy()
+    }
+
+    private fun refreshVoiceDropdowns() {
+        previewSpeechEngine.shutdown()
+        previewSpeechEngine.initialize(
+            preferredEnglishVoice = selectedEnglishVoice,
+            preferredHindiVoice = selectedHindiVoice
+        ) { ready ->
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && ready) {
+                    populateVoiceAdapters()
+                }
+            }
+        }
+    }
+
+    private fun populateVoiceAdapters() {
+        val autoLabel = getString(R.string.battery_voice_auto)
+
+        val enVoices = previewSpeechEngine.getVoiceOptions(BatterySpeechEngine.AnnouncementLanguage.ENGLISH)
+        englishOptions = listOf(VoiceOption("", autoLabel)) + enVoices
+        dropdownEnglishVoice.setAdapter(
+            ArrayAdapter(
+                this,
+                android.R.layout.simple_dropdown_item_1line,
+                englishOptions.map { it.displayLabel }
+            )
+        )
+        val selectedEnLabel = englishOptions.firstOrNull { it.voiceName == selectedEnglishVoice }?.displayLabel
+            ?: autoLabel
+        dropdownEnglishVoice.setText(selectedEnLabel, false)
+
+        val hiVoices = previewSpeechEngine.getVoiceOptions(BatterySpeechEngine.AnnouncementLanguage.HINDI)
+        hindiOptions = listOf(VoiceOption("", autoLabel)) + hiVoices
+        dropdownHindiVoice.setAdapter(
+            ArrayAdapter(
+                this,
+                android.R.layout.simple_dropdown_item_1line,
+                hindiOptions.map { it.displayLabel }
+            )
+        )
+        val selectedHiLabel = hindiOptions.firstOrNull { it.voiceName == selectedHindiVoice }?.displayLabel
+            ?: autoLabel
+        dropdownHindiVoice.setText(selectedHiLabel, false)
+    }
+
+    private fun testSelectedVoice() {
+        if (previewSpeechEngine.initState != BatterySpeechEngine.InitState.READY) {
+            Toast.makeText(this, R.string.battery_voice_unavailable, Toast.LENGTH_SHORT).show()
+            refreshVoiceDropdowns()
+            return
+        }
+
+        val threshold = BatteryPreferences.clampThreshold(sliderThreshold.value.toInt())
+        previewSpeechEngine.updatePreferredVoices(selectedEnglishVoice, selectedHindiVoice)
+        previewSpeechEngine.stop()
+
+        val englishMsg = BatterySpeechEngine.formatAnnouncement(threshold)
+        val hindiMsg = BatterySpeechEngine.formatHindiAnnouncement(threshold)
+
+        if (previewSpeechEngine.isEnglishAvailable) {
+            previewSpeechEngine.speak(
+                message = englishMsg,
+                language = BatterySpeechEngine.AnnouncementLanguage.ENGLISH,
+                onDone = {
+                    if (previewSpeechEngine.isHindiAvailable) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                previewSpeechEngine.speak(
+                                    message = hindiMsg,
+                                    language = BatterySpeechEngine.AnnouncementLanguage.HINDI,
+                                    onDone = {},
+                                    onError = {}
+                                )
+                            }
+                        }
+                    }
+                },
+                onError = {}
+            )
+        } else if (previewSpeechEngine.isHindiAvailable) {
+            previewSpeechEngine.speak(
+                message = hindiMsg,
+                language = BatterySpeechEngine.AnnouncementLanguage.HINDI,
+                onDone = {},
+                onError = {}
+            )
+        } else {
+            Toast.makeText(this, R.string.battery_voice_unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openSystemTtsSettings() {
+        val candidates = listOf(
+            Intent("com.android.settings.TTS_SETTINGS"),
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (intent in candidates) {
+            try {
+                startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun updateBatteryOptimizationBanner() {
@@ -141,11 +291,14 @@ class BatteryThresholdActivity : AppCompatActivity() {
         maximizeVolume: Boolean
     ) {
         btnSave.isEnabled = false
+        previewSpeechEngine.shutdown()
         uiScope.launch {
             preferences.saveUserSettings(
                 enabled = enabled,
                 thresholdPercent = threshold,
-                maximizeAlarmVolume = maximizeVolume
+                maximizeAlarmVolume = maximizeVolume,
+                englishVoiceName = selectedEnglishVoice,
+                hindiVoiceName = selectedHindiVoice
             )
 
             val reading = BatteryStateManager.readCurrentBattery(this@BatteryThresholdActivity)

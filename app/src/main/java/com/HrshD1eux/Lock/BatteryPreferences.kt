@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -23,7 +24,9 @@ data class BatteryConfig(
     val hasConfigured: Boolean = false,
     val thresholdPercent: Int = BatteryPreferences.DEFAULT_THRESHOLD,
     val maximizeAlarmVolume: Boolean = false,
-    val sessionAcknowledged: Boolean = false
+    val sessionAcknowledged: Boolean = false,
+    val englishVoiceName: String = "",
+    val hindiVoiceName: String = ""
 )
 
 class BatteryPreferences(private val context: Context) {
@@ -44,7 +47,9 @@ class BatteryPreferences(private val context: Context) {
                 hasConfigured = prefs[KEY_HAS_CONFIGURED] ?: false,
                 thresholdPercent = clampThreshold(prefs[KEY_THRESHOLD] ?: DEFAULT_THRESHOLD),
                 maximizeAlarmVolume = prefs[KEY_MAX_ALARM_VOLUME] ?: false,
-                sessionAcknowledged = prefs[KEY_SESSION_ACKNOWLEDGED] ?: false
+                sessionAcknowledged = prefs[KEY_SESSION_ACKNOWLEDGED] ?: false,
+                englishVoiceName = prefs[KEY_ENGLISH_VOICE] ?: "",
+                hindiVoiceName = prefs[KEY_HINDI_VOICE] ?: ""
             )
         }
 
@@ -53,7 +58,9 @@ class BatteryPreferences(private val context: Context) {
     suspend fun saveUserSettings(
         enabled: Boolean,
         thresholdPercent: Int,
-        maximizeAlarmVolume: Boolean
+        maximizeAlarmVolume: Boolean,
+        englishVoiceName: String = "",
+        hindiVoiceName: String = ""
     ) {
         val clamped = clampThreshold(thresholdPercent)
         dataStore.edit { prefs ->
@@ -61,6 +68,8 @@ class BatteryPreferences(private val context: Context) {
             prefs[KEY_HAS_CONFIGURED] = true
             prefs[KEY_THRESHOLD] = clamped
             prefs[KEY_MAX_ALARM_VOLUME] = maximizeAlarmVolume
+            prefs[KEY_ENGLISH_VOICE] = englishVoiceName
+            prefs[KEY_HINDI_VOICE] = hindiVoiceName
         }
     }
 
@@ -80,6 +89,8 @@ class BatteryPreferences(private val context: Context) {
         private val KEY_THRESHOLD = intPreferencesKey("threshold_percent")
         private val KEY_MAX_ALARM_VOLUME = booleanPreferencesKey("maximize_alarm_volume")
         private val KEY_SESSION_ACKNOWLEDGED = booleanPreferencesKey("session_acknowledged")
+        private val KEY_ENGLISH_VOICE = stringPreferencesKey("english_voice_name")
+        private val KEY_HINDI_VOICE = stringPreferencesKey("hindi_voice_name")
 
         fun clampThreshold(value: Int): Int {
             return value.coerceIn(MIN_THRESHOLD, MAX_THRESHOLD)

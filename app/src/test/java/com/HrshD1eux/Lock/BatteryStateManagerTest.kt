@@ -199,18 +199,30 @@ class BatteryStateManagerTest {
     }
 
     @Test
-    fun `speech announcement dynamically formats threshold in English and Hindi`() {
-        assertEquals("Battery reached 95%. Unplug it!", BatterySpeechEngine.formatAnnouncement(95))
-        assertEquals("Battery reached 93%. Unplug it!", BatterySpeechEngine.formatAnnouncement(93))
-        assertEquals("Battery reached 1%. Unplug it!", BatterySpeechEngine.formatAnnouncement(1))
-        assertEquals("Battery reached 100%. Unplug it!", BatterySpeechEngine.formatAnnouncement(100))
+    fun `speech announcement dynamically formats polite messages in English and Hindi`() {
+        assertEquals(
+            "Your battery has reached 95%. Please unplug your charger.",
+            BatterySpeechEngine.formatAnnouncement(95)
+        )
+        assertEquals(
+            "Your battery has reached 93%. Please unplug your charger.",
+            BatterySpeechEngine.formatAnnouncement(93)
+        )
+        assertEquals(
+            "Your battery has reached 1%. Please unplug your charger.",
+            BatterySpeechEngine.formatAnnouncement(1)
+        )
+        assertEquals(
+            "Your battery has reached 100%. Please unplug your charger.",
+            BatterySpeechEngine.formatAnnouncement(100)
+        )
 
         assertEquals(
-            "फोन की बैटरी 90 प्रतिशत हो गई है, इसको चार्जिंग से हटा दो!",
+            "आपके फोन की बैटरी 90 प्रतिशत हो गई है। कृपया इसे चार्जिंग से हटा दीजिए।",
             BatterySpeechEngine.formatHindiAnnouncement(90)
         )
         assertEquals(
-            "फोन की बैटरी 95 प्रतिशत हो गई है, इसको चार्जिंग से हटा दो!",
+            "आपके फोन की बैटरी 95 प्रतिशत हो गई है। कृपया इसे चार्जिंग से हटा दीजिए।",
             BatterySpeechEngine.formatHindiAnnouncement(95)
         )
     }
