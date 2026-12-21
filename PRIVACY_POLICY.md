@@ -32,8 +32,8 @@ To fulfill its sole functionality (locking the device screen), the Application p
   * The Application requests exclusively the `<force-lock />` administrative policy.
   * It does not request policies for password resets, storage wipe, camera disabling, or encryption management.
 
-### C. Optional Battery Threshold Alert (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`)
-* **Purpose**: Used strictly when the user enables the optional Battery Alert feature to monitor local battery percentage while charging (`ACTION_BATTERY_CHANGED`) and play a local alarm + TextToSpeech announcement when the configured threshold is reached.
+### C. Optional Battery Threshold Alert (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`)
+* **Purpose**: Used strictly when the user enables the optional Battery Alert feature to monitor local battery percentage while charging (`ACTION_BATTERY_CHANGED`) and play a local alarm + TextToSpeech announcement when the configured threshold is reached. `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` is requested only via user consent on Android 12+ so the OS allows automatic activation when a charger is plugged in; the monitoring service stops completely upon unplugging (`0%` idle drain).
 * **Scope**:
   * All threshold settings are stored locally using Android Jetpack DataStore Preferences.
   * No battery telemetry, charging history, or device data ever leaves the device.

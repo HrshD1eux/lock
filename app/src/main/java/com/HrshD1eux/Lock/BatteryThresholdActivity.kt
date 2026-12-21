@@ -1,12 +1,11 @@
 package com.HrshD1eux.Lock
 
 import android.Manifest
-import android.content.Context
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
 import android.provider.Settings
 import android.view.View
 import android.widget.ArrayAdapter
@@ -16,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
@@ -61,6 +61,15 @@ class BatteryThresholdActivity : AppCompatActivity() {
                 Toast.LENGTH_LONG
             ).show()
         }
+        val pending = pendingSave ?: return@registerForActivityResult
+        pendingSave = null
+        checkBatteryOptimizationThenPersist(pending.first, pending.second, pending.third)
+    }
+
+    private val batteryOptimizationLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        updateBatteryOptimizationBanner()
         val pending = pendingSave ?: return@registerForActivityResult
         pendingSave = null
         persistAndFinish(pending.first, pending.second, pending.third)
@@ -114,10 +123,7 @@ class BatteryThresholdActivity : AppCompatActivity() {
         }
 
         btnAppBatterySettings.setOnClickListener {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", packageName, null)
-            }
-            startActivity(intent)
+            launchIgnoreBatteryOptimizations(forPendingSave = false)
         }
 
         uiScope.launch {
@@ -145,7 +151,7 @@ class BatteryThresholdActivity : AppCompatActivity() {
                 pendingSave = Triple(enabled, threshold, maxVolume)
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
-                persistAndFinish(enabled, threshold, maxVolume)
+                checkBatteryOptimizationThenPersist(enabled, threshold, maxVolume)
             }
         }
     }
@@ -164,6 +170,65 @@ class BatteryThresholdActivity : AppCompatActivity() {
         previewSpeechEngine.shutdown()
         uiScope.cancel()
         super.onDestroy()
+    }
+
+    private fun checkBatteryOptimizationThenPersist(
+        enabled: Boolean,
+        threshold: Int,
+        maxVolume: Boolean
+    ) {
+        if (enabled &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            !BatteryChargingJobService.isBatteryOptimizationIgnored(this)
+        ) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.battery_autostart_dialog_title)
+                .setMessage(R.string.battery_autostart_dialog_message)
+                .setPositiveButton(R.string.battery_autostart_allow) { _, _ ->
+                    pendingSave = Triple(enabled, threshold, maxVolume)
+                    launchIgnoreBatteryOptimizations(forPendingSave = true)
+                }
+                .setNegativeButton(R.string.battery_autostart_skip) { _, _ ->
+                    persistAndFinish(enabled, threshold, maxVolume)
+                }
+                .setOnCancelListener {
+                    persistAndFinish(enabled, threshold, maxVolume)
+                }
+                .show()
+            return
+        }
+        persistAndFinish(enabled, threshold, maxVolume)
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun launchIgnoreBatteryOptimizations(forPendingSave: Boolean) {
+        val requestIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:$packageName")
+        }
+        val detailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", packageName, null)
+        }
+        try {
+            if (forPendingSave) {
+                batteryOptimizationLauncher.launch(requestIntent)
+            } else {
+                startActivity(requestIntent)
+            }
+        } catch (_: Exception) {
+            try {
+                if (forPendingSave) {
+                    batteryOptimizationLauncher.launch(detailsIntent)
+                } else {
+                    startActivity(detailsIntent)
+                }
+            } catch (_: Exception) {
+                if (forPendingSave) {
+                    val pending = pendingSave ?: return
+                    pendingSave = null
+                    persistAndFinish(pending.first, pending.second, pending.third)
+                }
+            }
+        }
     }
 
     private fun refreshVoiceDropdowns() {
@@ -276,8 +341,7 @@ class BatteryThresholdActivity : AppCompatActivity() {
             cardBatteryOptimization.visibility = View.GONE
             return
         }
-        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        val isUnrestricted = powerManager.isIgnoringBatteryOptimizations(packageName)
+        val isUnrestricted = BatteryChargingJobService.isBatteryOptimizationIgnored(this)
         cardBatteryOptimization.visibility = if (isUnrestricted) View.GONE else View.VISIBLE
     }
 
@@ -306,6 +370,7 @@ class BatteryThresholdActivity : AppCompatActivity() {
 
             if (enabled) {
                 if (isChargingNow) {
+                    BatteryChargingJobService.cancelChargingFallback(this@BatteryThresholdActivity)
                     BatteryMonitorService.notifyConfigUpdated(this@BatteryThresholdActivity)
                     Toast.makeText(
                         this@BatteryThresholdActivity,
@@ -316,6 +381,11 @@ class BatteryThresholdActivity : AppCompatActivity() {
                     if (BatteryMonitorService.isServiceRunning) {
                         BatteryMonitorService.notifyConfigUpdated(this@BatteryThresholdActivity)
                     }
+                    if (BatteryChargingJobService.isBatteryOptimizationIgnored(this@BatteryThresholdActivity)) {
+                        BatteryChargingJobService.cancelChargingFallback(this@BatteryThresholdActivity)
+                    } else {
+                        BatteryChargingJobService.scheduleChargingFallback(this@BatteryThresholdActivity)
+                    }
                     Toast.makeText(
                         this@BatteryThresholdActivity,
                         getString(R.string.battery_alert_saved_standby, threshold),
@@ -324,6 +394,7 @@ class BatteryThresholdActivity : AppCompatActivity() {
                 }
             } else {
                 BatteryAlertController.stopActiveAlertIfAny()
+                BatteryChargingJobService.cancelChargingFallback(this@BatteryThresholdActivity)
                 if (BatteryMonitorService.isServiceRunning) {
                     BatteryMonitorService.notifyConfigUpdated(this@BatteryThresholdActivity)
                 }

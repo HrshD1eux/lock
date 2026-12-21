@@ -62,8 +62,12 @@
     <string name="battery_alert_saved_enabled">Battery alert saved (%1$d%%)</string>
     <string name="battery_alert_saved_standby">Battery alert saved (%1$d%%) — activates on plug-in</string>
     <string name="battery_alert_saved_disabled">Battery alert disabled</string>
-    <string name="battery_unrestricted_hint">For automatic start when charger plugs in (Android 12+), set App Battery Usage to Unrestricted in App Info. Service stops automatically on unplug.</string>
-    <string name="battery_unrestricted_button">Open App Settings</string>
+    <string name="battery_unrestricted_hint" formatted="false">For 100% automatic start when charger plugs in, allow Unrestricted background execution (stops automatically when unplugged for 0% idle drain).</string>
+    <string name="battery_unrestricted_button">Allow Auto-Start</string>
+    <string name="battery_autostart_dialog_title" formatted="false">Enable 100% Auto-Start</string>
+    <string name="battery_autostart_dialog_message" formatted="false">On Android 12 and newer, battery optimization can block automatic monitoring when you plug in your charger.\n\nAllow One Tap Lock to ignore battery optimizations so plug-in auto-start works 100% reliably. The monitoring service still stops completely when you unplug (0% idle battery drain).</string>
+    <string name="battery_autostart_allow">Allow</string>
+    <string name="battery_autostart_skip">Not Now</string>
     <string name="battery_voice_section_title">Voice Preferences</string>
     <string name="battery_voice_english_hint">English Voice</string>
     <string name="battery_voice_hindi_hint">Hindi Voice</string>
@@ -81,6 +85,7 @@
     <string name="battery_notif_idle_title">Battery Alert Active (%1$d%%)</string>
     <string name="battery_notif_idle_text">Waiting for charger connection</string>
     <string name="battery_notif_charging_title">Charging • Alert at %1$d%%</string>
+    <string name="battery_notif_charging_startup_title">Charging • Battery Alert Active</string>
     <string name="battery_notif_charging_text">Current battery: %1$d%%</string>
     <string name="battery_notif_alert_title">Battery reached %1$d%%</string>
     <string name="battery_notif_alert_text">Unplug charger or tap Stop Alert</string>

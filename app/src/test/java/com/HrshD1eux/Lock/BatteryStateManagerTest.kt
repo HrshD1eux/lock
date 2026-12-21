@@ -252,4 +252,18 @@ class BatteryStateManagerTest {
         assertEquals(BatteryMonitorState.IDLE, unpluggedAfterAck.newState)
         assertFalse(unpluggedAfterAck.shouldRunService)
     }
+
+    @Test
+    fun `duplicate power connected during same session preserves acknowledged state`() {
+        val manager = BatteryStateManager(initialEnabled = true, initialThreshold = 90)
+        manager.onBatteryUpdate(92, isCharging = true)
+        val stopped = manager.onManualStop()
+        assertEquals(BatteryMonitorState.ACKNOWLEDGED, stopped.newState)
+
+        // Simulate USB-PD renegotiation sending another ACTION_POWER_CONNECTED without unplugging
+        val duplicateConnect = manager.onPowerConnected(currentLevel = 93)
+        assertEquals(BatteryMonitorState.ACKNOWLEDGED, duplicateConnect.newState)
+        assertFalse(duplicateConnect.shouldStartAlert)
+        assertTrue(duplicateConnect.sessionAcknowledged)
+    }
 }

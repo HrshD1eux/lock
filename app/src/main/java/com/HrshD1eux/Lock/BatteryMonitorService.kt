@@ -14,6 +14,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -44,6 +45,11 @@ class BatteryMonitorService : Service() {
     private var stateRestored = false
     private var receiverRegistered = false
 
+    private var latestStartId: Int = 0
+    @Volatile
+    private var commandEpoch: Long = 0L
+    private var connectGraceUntilElapsedMs: Long = 0L
+
     private var lastNotifiedState: BatteryMonitorState? = null
     private var lastNotifiedLevel: Int? = null
     private var lastNotifiedThreshold: Int? = null
@@ -56,8 +62,10 @@ class BatteryMonitorService : Service() {
                     handlePowerDisconnectedInternal()
                 }
                 Intent.ACTION_POWER_CONNECTED -> {
+                    connectGraceUntilElapsedMs = SystemClock.elapsedRealtime() + CONNECT_GRACE_MS
                     if (!stateRestored) {
-                        syncStateFromPreferences(assumeChargingOnConnect = true)
+                        val epoch = ++commandEpoch
+                        syncStateFromPreferences(assumeChargingOnConnect = true, epoch = epoch)
                         return
                     }
                     val reading = BatteryStateManager.readCurrentBattery(this@BatteryMonitorService)
@@ -67,7 +75,14 @@ class BatteryMonitorService : Service() {
                 Intent.ACTION_BATTERY_CHANGED -> {
                     if (!stateRestored) return
                     val reading = BatteryStateManager.parseBatteryIntent(intent) ?: return
-                    val transition = stateManager.onBatteryUpdate(reading.levelPercent, reading.isCharging)
+                    val inConnectGrace = SystemClock.elapsedRealtime() < connectGraceUntilElapsedMs
+                    // Protect against stale sticky ACTION_BATTERY_CHANGED reporting plugged=0 right after plug-in
+                    val effectiveIsCharging = if (!reading.isCharging && inConnectGrace) {
+                        true
+                    } else {
+                        reading.isCharging
+                    }
+                    val transition = stateManager.onBatteryUpdate(reading.levelPercent, effectiveIsCharging)
                     handleTransition(transition)
                 }
             }
@@ -78,6 +93,7 @@ class BatteryMonitorService : Service() {
         super.onCreate()
         activeInstance = this
         isServiceRunning = true
+        stopRequested = false
 
         preferences = BatteryPreferences(this)
         alertController = BatteryAlertController.getInstance(this)
@@ -86,14 +102,20 @@ class BatteryMonitorService : Service() {
 
         createNotificationChannels(this, notificationManager)
         notificationManager.cancel(RESUME_NOTIFICATION_ID)
+        BatteryChargingJobService.cancelChargingFallback(this)
         registerDynamicReceiver()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Must enter foreground immediately to comply with Android 8+/14+ startForeground rules
-        enterForegroundSafely(buildCurrentNotification())
+        latestStartId = startId
+        stopRequested = false
+        val epoch = ++commandEpoch
+        val action = intent?.action
 
-        when (intent?.action) {
+        // Must enter foreground immediately to comply with Android 8+/14+ startForeground rules
+        enterForegroundSafely(buildStartupNotification(action))
+
+        when (action) {
             ACTION_STOP_ALERT -> {
                 alertController.stopAlert()
                 if (stateRestored) {
@@ -102,6 +124,7 @@ class BatteryMonitorService : Service() {
                 } else {
                     serviceScope.launch {
                         val config = preferences.getConfig()
+                        if (epoch != commandEpoch) return@launch
                         val reading = BatteryStateManager.readCurrentBattery(this@BatteryMonitorService)
                         val shouldAck = reading?.isCharging == true
                         preferences.setSessionAcknowledged(shouldAck)
@@ -112,6 +135,8 @@ class BatteryMonitorService : Service() {
                             currentReading = reading
                         )
                         maximizeAlarmVolume = config.maximizeAlarmVolume
+                        englishVoiceName = config.englishVoiceName
+                        hindiVoiceName = config.hindiVoiceName
                         stateRestored = true
                         handleTransition(transition, forceNotificationUpdate = true)
                     }
@@ -121,11 +146,21 @@ class BatteryMonitorService : Service() {
                 handlePowerDisconnectedInternal()
             }
             ACTION_POWER_CONNECTED_EVENT -> {
-                syncStateFromPreferences(assumeChargingOnConnect = true)
+                connectGraceUntilElapsedMs = SystemClock.elapsedRealtime() + CONNECT_GRACE_MS
+                if (stateRestored && stateManager.enabled && stateManager.state != BatteryMonitorState.IDLE) {
+                    // Already in an active charging session (e.g. USB-PD renegotiation); preserve ACKNOWLEDGED
+                    val reading = BatteryStateManager.readCurrentBattery(this@BatteryMonitorService)
+                    val transition = stateManager.onPowerConnected(reading?.levelPercent)
+                    handleTransition(transition, forceNotificationUpdate = true)
+                } else {
+                    syncStateFromPreferences(assumeChargingOnConnect = true, epoch = epoch)
+                }
             }
             ACTION_CONFIG_UPDATED -> {
                 serviceScope.launch {
                     val config = preferences.getConfig()
+                    if (epoch != commandEpoch) return@launch
+
                     maximizeAlarmVolume = config.maximizeAlarmVolume
                     englishVoiceName = config.englishVoiceName
                     hindiVoiceName = config.hindiVoiceName
@@ -159,7 +194,7 @@ class BatteryMonitorService : Service() {
             }
             else -> {
                 // ACTION_START_OR_SYNC or null (START_STICKY process recreation)
-                syncStateFromPreferences(assumeChargingOnConnect = false)
+                syncStateFromPreferences(assumeChargingOnConnect = false, epoch = epoch)
             }
         }
 
@@ -173,6 +208,7 @@ class BatteryMonitorService : Service() {
             activeInstance = null
         }
         isServiceRunning = false
+        stopRequested = false
         unregisterDynamicReceiver()
         alertController.release()
         serviceScope.cancel()
@@ -180,9 +216,13 @@ class BatteryMonitorService : Service() {
     }
 
     private fun handlePowerDisconnectedInternal() {
+        commandEpoch++
+        connectGraceUntilElapsedMs = 0L
+
         // Highest priority: silence all audio immediately
         alertController.stopAlert()
         notificationManager.cancel(RESUME_NOTIFICATION_ID)
+
         if (stateRestored) {
             val transition = stateManager.onPowerDisconnected()
             handleTransition(transition, forceNotificationUpdate = true)
@@ -194,9 +234,11 @@ class BatteryMonitorService : Service() {
         }
     }
 
-    private fun syncStateFromPreferences(assumeChargingOnConnect: Boolean) {
+    private fun syncStateFromPreferences(assumeChargingOnConnect: Boolean, epoch: Long) {
         serviceScope.launch {
             val config = preferences.getConfig()
+            if (epoch != commandEpoch) return@launch
+
             maximizeAlarmVolume = config.maximizeAlarmVolume
             englishVoiceName = config.englishVoiceName
             hindiVoiceName = config.hindiVoiceName
@@ -252,6 +294,13 @@ class BatteryMonitorService : Service() {
         }
         if (!transition.shouldRunService) {
             // Auto-stop service when disabled or charger is unplugged (0% background battery drain)
+            if (transition.newState == BatteryMonitorState.IDLE &&
+                !BatteryChargingJobService.isBatteryOptimizationIgnored(this)
+            ) {
+                BatteryChargingJobService.scheduleChargingFallback(this)
+            } else if (transition.newState == BatteryMonitorState.DISABLED) {
+                BatteryChargingJobService.cancelChargingFallback(this)
+            }
             stopServiceCleanly()
             return
         }
@@ -259,8 +308,14 @@ class BatteryMonitorService : Service() {
     }
 
     private fun stopServiceCleanly() {
+        stopRequested = true
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        notificationManager.cancel(NOTIFICATION_ID)
+        if (latestStartId > 0) {
+            stopSelfResult(latestStartId)
+        } else {
+            stopSelf()
+        }
     }
 
     private fun enterForegroundSafely(notification: Notification) {
@@ -295,7 +350,6 @@ class BatteryMonitorService : Service() {
 
         val notification = buildCurrentNotification()
         if (currentState == BatteryMonitorState.ALERTING) {
-            // Re-promote via startForeground or notify if notification permission allows
             enterForegroundSafely(notification)
         } else if (hasNotificationPermission(this)) {
             try {
@@ -304,6 +358,45 @@ class BatteryMonitorService : Service() {
                 Log.w(TAG, "Notification update skipped: ${e.message}")
             }
         }
+    }
+
+    private fun buildStartupNotification(action: String?): Notification {
+        if (stateRestored) {
+            return buildCurrentNotification()
+        }
+        val openConfigIntent = Intent(this, BatteryThresholdActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            this,
+            REQ_OPEN_CONFIG,
+            openConfigIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val reading = BatteryStateManager.readCurrentBattery(this)
+        val level = reading?.levelPercent ?: 0
+        val title = if (action == ACTION_POWER_CONNECTED_EVENT || reading?.isCharging == true) {
+            getString(R.string.battery_notif_charging_startup_title)
+        } else {
+            getString(R.string.battery_notif_idle_title, BatteryPreferences.DEFAULT_THRESHOLD)
+        }
+        val text = if (action == ACTION_POWER_CONNECTED_EVENT || reading?.isCharging == true) {
+            getString(R.string.battery_notif_charging_text, level)
+        } else {
+            getString(R.string.battery_notif_idle_text)
+        }
+
+        return NotificationCompat.Builder(this, CHANNEL_MONITOR_ID)
+            .setSmallIcon(R.drawable.ic_battery_alert)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(contentPendingIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
     }
 
     private fun buildCurrentNotification(): Notification {
@@ -403,6 +496,7 @@ class BatteryMonitorService : Service() {
 
     companion object {
         private const val TAG = "BatteryMonitorService"
+        private const val CONNECT_GRACE_MS = 4000L
 
         const val NOTIFICATION_ID = 1001
         const val RESUME_NOTIFICATION_ID = 1002
@@ -426,6 +520,11 @@ class BatteryMonitorService : Service() {
         @Volatile
         var isServiceRunning: Boolean = false
             private set
+
+        @Volatile
+        private var stopRequested: Boolean = false
+
+        fun isActivelyMonitoring(): Boolean = isServiceRunning && !stopRequested
 
         fun startOrSync(context: Context) {
             val intent = Intent(context, BatteryMonitorService::class.java).apply {
