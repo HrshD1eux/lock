@@ -15,8 +15,9 @@ import kotlinx.coroutines.launch
 
 /**
  * Manifest receiver for charger connection/disconnection, device reboot, and app update events.
- * Starts BatteryMonitorService automatically when the charger connects (if monitoring is enabled),
- * and stops all audio and monitoring immediately when unplugged.
+ * Uses a synchronous fast-cache check so BatteryMonitorService starts synchronously inside
+ * onReceive(ACTION_POWER_CONNECTED) without async broadcast window delays, and stops everything
+ * immediately on ACTION_POWER_DISCONNECTED for 0% idle background drain.
  * Never declares ACTION_BATTERY_CHANGED in the manifest.
  */
 class BatteryReceiver : BroadcastReceiver() {
@@ -24,6 +25,7 @@ class BatteryReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         val appContext = context.applicationContext
+        val prefs = BatteryPreferences(appContext)
 
         when (action) {
             Intent.ACTION_POWER_DISCONNECTED -> {
@@ -33,15 +35,21 @@ class BatteryReceiver : BroadcastReceiver() {
 
                 val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 manager.cancel(BatteryMonitorService.RESUME_NOTIFICATION_ID)
+                manager.cancel(BatteryMonitorService.NOTIFICATION_ID)
+
+                prefs.setFastSessionAcknowledged(false)
 
                 if (BatteryMonitorService.isServiceRunning) {
                     BatteryMonitorService.notifyPowerDisconnected(appContext)
                 } else {
-                    manager.cancel(BatteryMonitorService.NOTIFICATION_ID)
+                    try {
+                        appContext.stopService(Intent(appContext, BatteryMonitorService::class.java))
+                    } catch (_: Exception) {
+                    }
                     val pendingResult = goAsync()
                     CoroutineScope(Dispatchers.IO).launch {
                         try {
-                            BatteryPreferences(appContext).setSessionAcknowledged(false)
+                            prefs.setSessionAcknowledged(false)
                         } finally {
                             pendingResult.finish()
                         }
@@ -49,10 +57,38 @@ class BatteryReceiver : BroadcastReceiver() {
                 }
             }
             Intent.ACTION_POWER_CONNECTED -> {
+                val fastConfig = prefs.getFastConfigOrNull()
+                if (fastConfig != null) {
+                    if (!fastConfig.enabled) {
+                        return
+                    }
+                    if (!BatteryMonitorService.isActivelyMonitoring()) {
+                        prefs.setFastSessionAcknowledged(false)
+                    }
+                    // Synchronous start inside onReceive() for maximum Android 12-16 reliability
+                    tryStartForegroundServiceOrFallback(
+                        context = appContext,
+                        config = fastConfig,
+                        fromPowerConnected = true
+                    )
+                    // Persist session acknowledgment reset asynchronously if needed
+                    if (!BatteryMonitorService.isActivelyMonitoring()) {
+                        val pendingResult = goAsync()
+                        CoroutineScope(Dispatchers.IO).launch {
+                            try {
+                                prefs.setSessionAcknowledged(false)
+                            } finally {
+                                pendingResult.finish()
+                            }
+                        }
+                    }
+                    return
+                }
+
+                // Fallback path once if upgrading from a version without fast cache
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        val prefs = BatteryPreferences(appContext)
                         val config = prefs.getConfig()
                         if (!config.enabled) {
                             return@launch
@@ -76,7 +112,6 @@ class BatteryReceiver : BroadcastReceiver() {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        val prefs = BatteryPreferences(appContext)
                         val config = prefs.getConfig()
                         if (!config.enabled) {
                             return@launch

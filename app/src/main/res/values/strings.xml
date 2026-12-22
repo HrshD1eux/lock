@@ -68,6 +68,11 @@
     <string name="battery_autostart_dialog_message" formatted="false">On Android 12 and newer, battery optimization can block automatic monitoring when you plug in your charger.\n\nAllow One Tap Lock to ignore battery optimizations so plug-in auto-start works 100% reliably. The monitoring service still stops completely when you unplug (0% idle battery drain).</string>
     <string name="battery_autostart_allow">Allow</string>
     <string name="battery_autostart_skip">Not Now</string>
+    <string name="battery_status_charging">Monitoring Active • Charging (%1$d%%)</string>
+    <string name="battery_status_standby" formatted="false">Standby (Unplugged • 0% idle battery drain)</string>
+    <string name="battery_status_disabled" formatted="false">Battery Alert Disabled (0% battery drain)</string>
+    <string name="battery_autostart_ready" formatted="false">Plug-in Auto-Start: 100% Ready (stops on unplug)</string>
+    <string name="battery_autostart_restricted">Plug-in Auto-Start: Restricted by Android</string>
     <string name="battery_voice_section_title">Voice Preferences</string>
     <string name="battery_voice_english_hint">English Voice</string>
     <string name="battery_voice_hindi_hint">Hindi Voice</string>

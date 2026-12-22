@@ -32,6 +32,7 @@ class BatteryThresholdActivity : AppCompatActivity() {
     private lateinit var preferences: BatteryPreferences
     private lateinit var previewSpeechEngine: BatterySpeechEngine
 
+    private lateinit var textLiveStatus: TextView
     private lateinit var textThresholdValue: TextView
     private lateinit var sliderThreshold: Slider
     private lateinit var switchEnableMonitoring: MaterialSwitch
@@ -82,6 +83,7 @@ class BatteryThresholdActivity : AppCompatActivity() {
         preferences = BatteryPreferences(this)
         previewSpeechEngine = BatterySpeechEngine(this)
 
+        textLiveStatus = findViewById(R.id.text_live_status)
         textThresholdValue = findViewById(R.id.text_threshold_value)
         sliderThreshold = findViewById(R.id.slider_threshold)
         switchEnableMonitoring = findViewById(R.id.switch_enable_monitoring)
@@ -102,6 +104,10 @@ class BatteryThresholdActivity : AppCompatActivity() {
 
         sliderThreshold.addOnChangeListener { _, value, _ ->
             updatePercentLabel(value.toInt())
+        }
+
+        switchEnableMonitoring.setOnCheckedChangeListener { _, _ ->
+            updateBatteryOptimizationBanner()
         }
 
         dropdownEnglishVoice.setOnItemClickListener { _, _, position, _ ->
@@ -136,6 +142,7 @@ class BatteryThresholdActivity : AppCompatActivity() {
             switchMaximizeVolume.isChecked = config.maximizeAlarmVolume
             selectedEnglishVoice = config.englishVoiceName
             selectedHindiVoice = config.hindiVoiceName
+            updateBatteryOptimizationBanner()
             refreshVoiceDropdowns()
         }
 
@@ -337,12 +344,22 @@ class BatteryThresholdActivity : AppCompatActivity() {
     }
 
     private fun updateBatteryOptimizationBanner() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            cardBatteryOptimization.visibility = View.GONE
-            return
-        }
-        val isUnrestricted = BatteryChargingJobService.isBatteryOptimizationIgnored(this)
+        val isUnrestricted = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            BatteryChargingJobService.isBatteryOptimizationIgnored(this)
         cardBatteryOptimization.visibility = if (isUnrestricted) View.GONE else View.VISIBLE
+
+        val reading = BatteryStateManager.readCurrentBattery(this)
+        val monitoringLine = when {
+            !switchEnableMonitoring.isChecked -> getString(R.string.battery_status_disabled)
+            reading?.isCharging == true -> getString(R.string.battery_status_charging, reading.levelPercent)
+            else -> getString(R.string.battery_status_standby)
+        }
+        val autoStartLine = if (isUnrestricted) {
+            getString(R.string.battery_autostart_ready)
+        } else {
+            getString(R.string.battery_autostart_restricted)
+        }
+        textLiveStatus.text = "$monitoringLine\n$autoStartLine"
     }
 
     private fun updatePercentLabel(percent: Int) {

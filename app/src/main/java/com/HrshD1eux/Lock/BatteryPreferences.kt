@@ -1,6 +1,7 @@
 package com.HrshD1eux.Lock
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -31,7 +32,10 @@ data class BatteryConfig(
 
 class BatteryPreferences(private val context: Context) {
 
-    private val dataStore = context.applicationContext.batteryAlertDataStore
+    private val appContext = context.applicationContext
+    private val dataStore = appContext.batteryAlertDataStore
+    private val fastCache: SharedPreferences =
+        appContext.getSharedPreferences(FAST_CACHE_NAME, Context.MODE_PRIVATE)
 
     val configFlow: Flow<BatteryConfig> = dataStore.data
         .catch { exception ->
@@ -53,7 +57,37 @@ class BatteryPreferences(private val context: Context) {
             )
         }
 
-    suspend fun getConfig(): BatteryConfig = configFlow.first()
+    /**
+     * Synchronous fast-path read for BroadcastReceiver.onReceive() so startForegroundService()
+     * can be invoked immediately inside the broadcast window without waiting on disk coroutines.
+     * Returns null only if the fast cache has never been populated yet (e.g., fresh upgrade).
+     */
+    fun getFastConfigOrNull(): BatteryConfig? {
+        if (!fastCache.getBoolean(CACHE_POPULATED, false)) {
+            return null
+        }
+        return BatteryConfig(
+            enabled = fastCache.getBoolean(CACHE_ENABLED, false),
+            hasConfigured = fastCache.getBoolean(CACHE_HAS_CONFIGURED, false),
+            thresholdPercent = clampThreshold(fastCache.getInt(CACHE_THRESHOLD, DEFAULT_THRESHOLD)),
+            maximizeAlarmVolume = fastCache.getBoolean(CACHE_MAX_ALARM_VOLUME, false),
+            sessionAcknowledged = fastCache.getBoolean(CACHE_SESSION_ACKNOWLEDGED, false),
+            englishVoiceName = fastCache.getString(CACHE_ENGLISH_VOICE, "") ?: "",
+            hindiVoiceName = fastCache.getString(CACHE_HINDI_VOICE, "") ?: ""
+        )
+    }
+
+    fun setFastSessionAcknowledged(acknowledged: Boolean) {
+        if (fastCache.getBoolean(CACHE_POPULATED, false)) {
+            fastCache.edit().putBoolean(CACHE_SESSION_ACKNOWLEDGED, acknowledged).commit()
+        }
+    }
+
+    suspend fun getConfig(): BatteryConfig {
+        val config = configFlow.first()
+        writeFastCache(config, commitSync = false)
+        return config
+    }
 
     suspend fun saveUserSettings(
         enabled: Boolean,
@@ -63,6 +97,19 @@ class BatteryPreferences(private val context: Context) {
         hindiVoiceName: String = ""
     ) {
         val clamped = clampThreshold(thresholdPercent)
+        val currentAck = fastCache.getBoolean(CACHE_SESSION_ACKNOWLEDGED, false)
+        writeFastCache(
+            BatteryConfig(
+                enabled = enabled,
+                hasConfigured = true,
+                thresholdPercent = clamped,
+                maximizeAlarmVolume = maximizeAlarmVolume,
+                sessionAcknowledged = currentAck,
+                englishVoiceName = englishVoiceName,
+                hindiVoiceName = hindiVoiceName
+            ),
+            commitSync = true
+        )
         dataStore.edit { prefs ->
             prefs[KEY_ENABLED] = enabled
             prefs[KEY_HAS_CONFIGURED] = true
@@ -74,8 +121,26 @@ class BatteryPreferences(private val context: Context) {
     }
 
     suspend fun setSessionAcknowledged(acknowledged: Boolean) {
+        setFastSessionAcknowledged(acknowledged)
         dataStore.edit { prefs ->
             prefs[KEY_SESSION_ACKNOWLEDGED] = acknowledged
+        }
+    }
+
+    private fun writeFastCache(config: BatteryConfig, commitSync: Boolean) {
+        val editor = fastCache.edit()
+            .putBoolean(CACHE_POPULATED, true)
+            .putBoolean(CACHE_ENABLED, config.enabled)
+            .putBoolean(CACHE_HAS_CONFIGURED, config.hasConfigured)
+            .putInt(CACHE_THRESHOLD, config.thresholdPercent)
+            .putBoolean(CACHE_MAX_ALARM_VOLUME, config.maximizeAlarmVolume)
+            .putBoolean(CACHE_SESSION_ACKNOWLEDGED, config.sessionAcknowledged)
+            .putString(CACHE_ENGLISH_VOICE, config.englishVoiceName)
+            .putString(CACHE_HINDI_VOICE, config.hindiVoiceName)
+        if (commitSync) {
+            editor.commit()
+        } else {
+            editor.apply()
         }
     }
 
@@ -83,6 +148,16 @@ class BatteryPreferences(private val context: Context) {
         const val MIN_THRESHOLD = 1
         const val MAX_THRESHOLD = 100
         const val DEFAULT_THRESHOLD = 95
+
+        private const val FAST_CACHE_NAME = "battery_alert_fast_cache"
+        private const val CACHE_POPULATED = "populated"
+        private const val CACHE_ENABLED = "enabled"
+        private const val CACHE_HAS_CONFIGURED = "has_configured"
+        private const val CACHE_THRESHOLD = "threshold"
+        private const val CACHE_MAX_ALARM_VOLUME = "max_alarm_volume"
+        private const val CACHE_SESSION_ACKNOWLEDGED = "session_acknowledged"
+        private const val CACHE_ENGLISH_VOICE = "english_voice"
+        private const val CACHE_HINDI_VOICE = "hindi_voice"
 
         private val KEY_ENABLED = booleanPreferencesKey("monitoring_enabled")
         private val KEY_HAS_CONFIGURED = booleanPreferencesKey("has_configured")

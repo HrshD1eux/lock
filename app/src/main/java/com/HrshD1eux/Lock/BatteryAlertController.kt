@@ -108,19 +108,10 @@ class BatteryAlertController(context: Context) {
             )
 
             if (focusResult == AudioManager.AUDIOFOCUS_REQUEST_FAILED) {
-                // Respect active call/audio lock; retry softly after delay rather than failing silently
+                // Respect active call/audio lock; retry softly while alerting rather than dropping permanently
                 Log.w(TAG, "Audio focus request failed initially; scheduling retry")
                 pausedByAudioFocus = true
-                mainHandler.postDelayed({
-                    synchronized(lock) {
-                        if (isAlerting && generation.get() == gen && pausedByAudioFocus) {
-                            if (requestAlarmAudioFocus() == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                                pausedByAudioFocus = false
-                                startRingtonePhase(gen)
-                            }
-                        }
-                    }
-                }, AUDIO_FOCUS_RETRY_MS)
+                scheduleAudioFocusRetry(gen, attempt = 1)
                 return
             }
 
@@ -156,6 +147,25 @@ class BatteryAlertController(context: Context) {
     fun release() {
         stopAlert()
         audioPlayer.release()
+    }
+
+    private fun scheduleAudioFocusRetry(gen: Long, attempt: Int) {
+        if (attempt > MAX_FOCUS_RETRIES) {
+            Log.w(TAG, "Audio focus remained unavailable after $MAX_FOCUS_RETRIES retries")
+            return
+        }
+        mainHandler.postDelayed({
+            synchronized(lock) {
+                if (!isAlerting || generation.get() != gen || !pausedByAudioFocus) return@synchronized
+                val result = requestAlarmAudioFocus()
+                if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                    pausedByAudioFocus = false
+                    startRingtonePhase(gen)
+                } else {
+                    scheduleAudioFocusRetry(gen, attempt + 1)
+                }
+            }
+        }, AUDIO_FOCUS_RETRY_MS)
     }
 
     private fun pausePlaybackOnly() {
@@ -454,6 +464,7 @@ class BatteryAlertController(context: Context) {
         private const val SPEECH_TIMEOUT_MS = 10000L
         private const val CYCLE_GAP_MS = 1200L
         private const val AUDIO_FOCUS_RETRY_MS = 5000L
+        private const val MAX_FOCUS_RETRIES = 12
         private const val WAKELOCK_TIMEOUT_MS = 10 * 60 * 1000L // 10 min safety cap
 
         @Volatile

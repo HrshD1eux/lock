@@ -496,7 +496,7 @@ class BatteryMonitorService : Service() {
 
     companion object {
         private const val TAG = "BatteryMonitorService"
-        private const val CONNECT_GRACE_MS = 4000L
+        private const val CONNECT_GRACE_MS = 15000L
 
         const val NOTIFICATION_ID = 1001
         const val RESUME_NOTIFICATION_ID = 1002
@@ -555,12 +555,11 @@ class BatteryMonitorService : Service() {
                 }
                 return
             }
-            if (!isServiceRunning) return
             val intent = Intent(context, BatteryMonitorService::class.java).apply {
                 action = ACTION_POWER_DISCONNECTED_EVENT
             }
             try {
-                context.startService(intent)
+                context.stopService(intent)
             } catch (_: Exception) {
             }
         }
