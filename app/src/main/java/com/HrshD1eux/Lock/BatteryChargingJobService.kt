@@ -104,6 +104,8 @@ class BatteryChargingJobService : JobService() {
             stateManager = manager
             registerDynamicReceiver()
 
+            BatteryPreferences(applicationContext).recordLastEvent("Fallback charging job started")
+
             val transition = manager.restore(
                 enabled = true,
                 threshold = config.thresholdPercent,
@@ -111,6 +113,9 @@ class BatteryChargingJobService : JobService() {
                 currentReading = reading
             )
             handleTransition(transition)
+            if (manager.state == BatteryMonitorState.CHARGING) {
+                postFallbackMonitoringNotification(manager.thresholdPercent, reading.levelPercent)
+            }
         }
 
         return true
@@ -178,6 +183,37 @@ class BatteryChargingJobService : JobService() {
         }
         if (!transition.shouldRunService) {
             finishJobCleanly(needsReschedule = false)
+        }
+    }
+
+    private fun postFallbackMonitoringNotification(threshold: Int, level: Int) {
+        if (!BatteryMonitorService.hasNotificationPermission(applicationContext)) return
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        BatteryMonitorService.createNotificationChannels(applicationContext, manager)
+
+        val openConfigIntent = Intent(this, BatteryThresholdActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            this,
+            REQ_OPEN_JOB_CONFIG,
+            openConfigIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(this, BatteryMonitorService.CHANNEL_MONITOR_ID)
+            .setSmallIcon(R.drawable.ic_battery_alert)
+            .setContentTitle(getString(R.string.battery_notif_charging_title, threshold))
+            .setContentText(getString(R.string.battery_notif_charging_text, level))
+            .setContentIntent(contentPendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+
+        try {
+            manager.notify(BatteryMonitorService.NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
         }
     }
 
@@ -261,6 +297,7 @@ class BatteryChargingJobService : JobService() {
         private const val TAG = "BatteryChargingJob"
         private const val JOB_ID = 3001
         private const val REQ_STOP_JOB_ALERT = 2004
+        private const val REQ_OPEN_JOB_CONFIG = 2005
 
         private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -273,17 +310,21 @@ class BatteryChargingJobService : JobService() {
             return powerManager.isIgnoringBatteryOptimizations(context.packageName)
         }
 
-        fun scheduleChargingFallback(context: Context) {
+        fun scheduleChargingFallback(context: Context, forceReschedule: Boolean = false) {
             val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
                 ?: return
             val existing = scheduler.getPendingJob(JOB_ID)
-            if (existing != null) return
+            if (existing != null) {
+                if (!forceReschedule) return
+                scheduler.cancel(JOB_ID)
+            }
 
             val jobInfo = JobInfo.Builder(
                 JOB_ID,
                 ComponentName(context, BatteryChargingJobService::class.java)
             )
                 .setRequiresCharging(true)
+                .setBackoffCriteria(5000L, JobInfo.BACKOFF_POLICY_LINEAR)
                 .setPersisted(true)
                 .build()
 

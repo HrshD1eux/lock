@@ -62,8 +62,9 @@
     <string name="battery_alert_saved_enabled">Battery alert saved (%1$d%%)</string>
     <string name="battery_alert_saved_standby">Battery alert saved (%1$d%%) — activates on plug-in</string>
     <string name="battery_alert_saved_disabled">Battery alert disabled</string>
-    <string name="battery_unrestricted_hint" formatted="false">For 100% automatic start when charger plugs in, allow Unrestricted background execution (stops automatically when unplugged for 0% idle drain).</string>
+    <string name="battery_unrestricted_hint" formatted="false">Android blocks plug-in auto-start after unplugging unless Battery Usage is Unrestricted. Tap Allow Auto-Start once — the service still stops completely when unplugged (0% idle drain).</string>
     <string name="battery_unrestricted_button">Allow Auto-Start</string>
+    <string name="battery_autostart_skipped_warning">Auto-Start restricted: Android may block replug detection unless you tap Allow Auto-Start.</string>
     <string name="battery_autostart_dialog_title" formatted="false">Enable 100% Auto-Start</string>
     <string name="battery_autostart_dialog_message" formatted="false">On Android 12 and newer, battery optimization can block automatic monitoring when you plug in your charger.\n\nAllow One Tap Lock to ignore battery optimizations so plug-in auto-start works 100% reliably. The monitoring service still stops completely when you unplug (0% idle battery drain).</string>
     <string name="battery_autostart_allow">Allow</string>

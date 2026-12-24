@@ -37,7 +37,9 @@ class BatteryReceiver : BroadcastReceiver() {
                 manager.cancel(BatteryMonitorService.RESUME_NOTIFICATION_ID)
                 manager.cancel(BatteryMonitorService.NOTIFICATION_ID)
 
+                val wasAck = prefs.getFastConfigOrNull()?.sessionAcknowledged ?: true
                 prefs.setFastSessionAcknowledged(false)
+                prefs.recordLastEvent("Unplugged: Stopped (0% drain)")
 
                 if (BatteryMonitorService.isServiceRunning) {
                     BatteryMonitorService.notifyPowerDisconnected(appContext)
@@ -46,12 +48,14 @@ class BatteryReceiver : BroadcastReceiver() {
                         appContext.stopService(Intent(appContext, BatteryMonitorService::class.java))
                     } catch (_: Exception) {
                     }
-                    val pendingResult = goAsync()
-                    CoroutineScope(Dispatchers.IO).launch {
-                        try {
-                            prefs.setSessionAcknowledged(false)
-                        } finally {
-                            pendingResult.finish()
+                    if (wasAck) {
+                        val pendingResult = goAsync()
+                        CoroutineScope(Dispatchers.IO).launch {
+                            try {
+                                prefs.setSessionAcknowledged(false)
+                            } finally {
+                                pendingResult.finish()
+                            }
                         }
                     }
                 }
@@ -62,7 +66,9 @@ class BatteryReceiver : BroadcastReceiver() {
                     if (!fastConfig.enabled) {
                         return
                     }
-                    if (!BatteryMonitorService.isActivelyMonitoring()) {
+                    val needsAckReset = fastConfig.sessionAcknowledged &&
+                        !BatteryMonitorService.isActivelyMonitoring()
+                    if (needsAckReset) {
                         prefs.setFastSessionAcknowledged(false)
                     }
                     // Synchronous start inside onReceive() for maximum Android 12-16 reliability
@@ -71,8 +77,7 @@ class BatteryReceiver : BroadcastReceiver() {
                         config = fastConfig,
                         fromPowerConnected = true
                     )
-                    // Persist session acknowledgment reset asynchronously if needed
-                    if (!BatteryMonitorService.isActivelyMonitoring()) {
+                    if (needsAckReset) {
                         val pendingResult = goAsync()
                         CoroutineScope(Dispatchers.IO).launch {
                             try {
@@ -149,6 +154,7 @@ class BatteryReceiver : BroadcastReceiver() {
         config: BatteryConfig,
         fromPowerConnected: Boolean
     ) {
+        val prefs = BatteryPreferences(context)
         try {
             if (fromPowerConnected) {
                 BatteryMonitorService.startOnPowerConnected(context)
@@ -156,6 +162,7 @@ class BatteryReceiver : BroadcastReceiver() {
                 BatteryMonitorService.startOrSync(context)
             }
             BatteryChargingJobService.cancelChargingFallback(context)
+            prefs.recordLastEvent("Plugged in: Auto-started monitoring")
         } catch (e: Exception) {
             val isBgRestricted = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 e is ForegroundServiceStartNotAllowedException) ||
@@ -163,9 +170,11 @@ class BatteryReceiver : BroadcastReceiver() {
 
             if (isBgRestricted) {
                 Log.w(TAG, "Background FGS start restricted by Android OS: ${e.message}")
-                BatteryChargingJobService.scheduleChargingFallback(context)
+                prefs.recordLastEvent("Plugged in: Blocked by Android (tap Allow Auto-Start)")
+                BatteryChargingJobService.scheduleChargingFallback(context, forceReschedule = true)
                 postResumeNotificationIfPermitted(context, config)
             } else {
+                prefs.recordLastEvent("Plugged in error: ${e.javaClass.simpleName}")
                 Log.w(TAG, "Unable to start BatteryMonitorService from receiver: ${e.message}")
             }
         }

@@ -216,6 +216,9 @@ class BatteryMonitorService : Service() {
     }
 
     private fun handlePowerDisconnectedInternal() {
+        if (stopRequested && stateRestored && stateManager.state == BatteryMonitorState.IDLE) {
+            return
+        }
         commandEpoch++
         connectGraceUntilElapsedMs = 0L
 
@@ -297,7 +300,7 @@ class BatteryMonitorService : Service() {
             if (transition.newState == BatteryMonitorState.IDLE &&
                 !BatteryChargingJobService.isBatteryOptimizationIgnored(this)
             ) {
-                BatteryChargingJobService.scheduleChargingFallback(this)
+                BatteryChargingJobService.scheduleChargingFallback(this, forceReschedule = false)
             } else if (transition.newState == BatteryMonitorState.DISABLED) {
                 BatteryChargingJobService.cancelChargingFallback(this)
             }
@@ -309,6 +312,9 @@ class BatteryMonitorService : Service() {
 
     private fun stopServiceCleanly() {
         stopRequested = true
+        lastNotifiedState = null
+        lastNotifiedLevel = null
+        lastNotifiedThreshold = null
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         notificationManager.cancel(NOTIFICATION_ID)
         if (latestStartId > 0) {

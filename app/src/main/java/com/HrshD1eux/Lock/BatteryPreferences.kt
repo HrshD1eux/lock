@@ -83,6 +83,16 @@ class BatteryPreferences(private val context: Context) {
         }
     }
 
+    fun recordLastEvent(summary: String) {
+        val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+            .format(java.util.Date())
+        fastCache.edit().putString(CACHE_LAST_EVENT, "$time • $summary").apply()
+    }
+
+    fun getLastEvent(): String {
+        return fastCache.getString(CACHE_LAST_EVENT, "") ?: ""
+    }
+
     suspend fun getConfig(): BatteryConfig {
         val config = configFlow.first()
         writeFastCache(config, commitSync = false)
@@ -158,6 +168,7 @@ class BatteryPreferences(private val context: Context) {
         private const val CACHE_SESSION_ACKNOWLEDGED = "session_acknowledged"
         private const val CACHE_ENGLISH_VOICE = "english_voice"
         private const val CACHE_HINDI_VOICE = "hindi_voice"
+        private const val CACHE_LAST_EVENT = "last_event"
 
         private val KEY_ENABLED = booleanPreferencesKey("monitoring_enabled")
         private val KEY_HAS_CONFIGURED = booleanPreferencesKey("has_configured")

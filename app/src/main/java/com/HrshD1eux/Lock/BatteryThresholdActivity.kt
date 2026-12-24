@@ -196,6 +196,11 @@ class BatteryThresholdActivity : AppCompatActivity() {
                     launchIgnoreBatteryOptimizations(forPendingSave = true)
                 }
                 .setNegativeButton(R.string.battery_autostart_skip) { _, _ ->
+                    Toast.makeText(
+                        this,
+                        R.string.battery_autostart_skipped_warning,
+                        Toast.LENGTH_LONG
+                    ).show()
                     persistAndFinish(enabled, threshold, maxVolume)
                 }
                 .setOnCancelListener {
@@ -359,7 +364,12 @@ class BatteryThresholdActivity : AppCompatActivity() {
         } else {
             getString(R.string.battery_autostart_restricted)
         }
-        textLiveStatus.text = "$monitoringLine\n$autoStartLine"
+        val lastEvent = preferences.getLastEvent()
+        textLiveStatus.text = if (lastEvent.isNotBlank()) {
+            "$monitoringLine\n$autoStartLine\n$lastEvent"
+        } else {
+            "$monitoringLine\n$autoStartLine"
+        }
     }
 
     private fun updatePercentLabel(percent: Int) {
@@ -386,6 +396,7 @@ class BatteryThresholdActivity : AppCompatActivity() {
             val isChargingNow = reading?.isCharging == true
 
             if (enabled) {
+                preferences.recordLastEvent("Saved threshold: $threshold%")
                 if (isChargingNow) {
                     BatteryChargingJobService.cancelChargingFallback(this@BatteryThresholdActivity)
                     BatteryMonitorService.notifyConfigUpdated(this@BatteryThresholdActivity)
